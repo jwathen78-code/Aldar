@@ -1,0 +1,6 @@
+{
+  "name": "Hecate",
+  "description": "Custom system interface, special permission manager, and kernel-level control console designed for Samsung Galaxy S25 Ultra.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Signature-protected permission restricting launcher-to-DPC IPC proposals -->
+    <permission
+        android:name="com.hecate.dpc.permission.PROPOSE_POLICY"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <application
+        android:allowBackup="false"
+        android:directBootAware="true"
+        android:label="Hecate Local DPC"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <!-- Standalone OWNER Administration Dashboard (operates even if launcher crashes) -->
+        <activity
+            android:name=".ui.OwnerDashboardActivity"
+            android:exported="true"
+            android:directBootAware="false"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Android Enterprise Device Owner / Device Admin Receiver -->
+        <receiver
+            android:name=".admin.HecateDeviceAdminReceiver"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin_policies" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
+                <action android:name="android.app.action.SECURITY_LOGS_AVAILABLE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Direct Boot, Boot Completed & User Unlocked Reconciliation -->
+        <receiver
+            android:name=".boot.BootAndRecoveryReceiver"
+            android:directBootAware="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Signature-protected IPC service for read-only status & policy PROPOSALS -->
+        <service
+            android:name=".bridge.HecateDpcBridgeService"
+            android:exported="true"
+            android:permission="com.hecate.dpc.permission.PROPOSE_POLICY">
+            <intent-filter>
+                <action android:name="com.hecate.bridge.ACTION_BIND_DPC" />
+            </intent-filter>
+        </service>
+
+        <!-- Independent Always-On VPN Service (survives launcher/avatar closure) -->
+        <service
+            android:name=".vpn.HecateVpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
+    </application>
+</manifest>
