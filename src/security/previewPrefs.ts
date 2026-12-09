@@ -1,4 +1,4 @@
-import type { AvatarQualityPreset } from '../rendering/avatarQuality';
+import type { AvatarQualityPreset } from '../rendering/avatarQuality.ts';
 import { isAvatarQualityPreset } from '../rendering/avatarQuality';
 
 export const PREVIEW_UI_STORAGE_KEY = 'aldar.preview.visual.preferences.v1';
