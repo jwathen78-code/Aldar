@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Safety-first HOME entry point.
  * No avatar, app control, microphone, credentials or conversation content is
- * exposed until real offline physical FIDO2 verification is implemented.
+ * exposed until real offline two-factor verification is implemented.
  * This development-only build intentionally does NOT mock an unlock.
  */
 class MainActivity : ComponentActivity() {
@@ -56,8 +56,9 @@ private fun LockedHome(onRestoreHome: () -> Unit) {
             style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(16.dp))
         Text(
-            "A physical FIDO2 key is required for every session. " +
-            "Secure local FIDO2 verification is not implemented in this development build. " +
+            "First setup requires a strong password and a FIDO2 key or authenticator app. " +
+            "You may later choose a four-digit PIN instead of the password, " +
+            "but a second factor remains mandatory. Verification is not implemented. " +
             "The assistant and app launcher remain disabled.",
             color = Color(0xFFBBC9C0)
         )
