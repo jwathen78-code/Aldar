@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CONNECTOR_CATALOG, preflightConnectorRequest } from './registry.ts';
+import { CONNECTOR_CATALOG, preflightConnectorRequest, type ConnectorPreflight } from './registry.ts';
+
+function denialReason(result: ConnectorPreflight): string {
+  return result.accepted ? 'unexpected-permission' : result.reason;
+}
 
 const request = { manifestId: 'google-workspace', operationId: 'read-item',
   mode: 'work' as const, source: 'local-ui' as const };
@@ -8,7 +12,7 @@ const request = { manifestId: 'google-workspace', operationId: 'read-item',
 test('all built-in connectors are unavailable until scopes, OAuth and native hosts exist', () => {
   assert.ok(CONNECTOR_CATALOG.every(c => c.state === 'unavailable'));
   assert.equal(preflightConnectorRequest(request).accepted, false);
-  assert.equal(preflightConnectorRequest(request).reason, 'not-connected');
+  assert.equal(denialReason(preflightConnectorRequest(request)), 'not-connected');
 });
 
 test('untrusted AI, webhook and sync events cannot originate a connector proposal', () => {
@@ -18,8 +22,8 @@ test('untrusted AI, webhook and sync events cannot originate a connector proposa
   }
 });
 test('unknown connector or operation cannot be invoked', () => {
-  assert.equal(preflightConnectorRequest({ ...request, manifestId: 'missing' }).reason, 'unknown-connector');
-  assert.equal(preflightConnectorRequest({ ...request, operationId: 'shell' }).reason, 'unknown-operation');
+  assert.equal(denialReason(preflightConnectorRequest({ ...request, manifestId: 'missing' })), 'unknown-connector');
+  assert.equal(denialReason(preflightConnectorRequest({ ...request, operationId: 'shell' })), 'unknown-operation');
 });
 test('even verified registry metadata only produces a plan for native local authorization', () => {
   const verified = CONNECTOR_CATALOG.map(c => c.id === 'google-workspace' ?
