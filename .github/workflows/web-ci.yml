@@ -3,9 +3,13 @@ on:
   push:
     branches:
       - feat/aldar-implementation-phase1
+      - feat/aldar-implementation-phase2
   pull_request:
     paths:
       - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'vite.config.ts'
       - 'server.ts'
       - 'package.json'
       - '.github/workflows/web-ci.yml'
@@ -25,5 +29,14 @@ jobs:
         run: npm run lint
       - name: Security preflight tests
         run: npm run test:security
+      - name: Validate offline app metadata and service worker syntax
+        run: |
+          node --check public/offline-sw.js
+          node -e "JSON.parse(require('fs').readFileSync('public/manifest.webmanifest','utf8'))"
       - name: Build frontend
         run: npm run build
+      - name: Assert offline shell assets packaged
+        run: |
+          test -f dist/offline-sw.js
+          test -f dist/manifest.webmanifest
+          test -f dist/aldar-mark.svg
