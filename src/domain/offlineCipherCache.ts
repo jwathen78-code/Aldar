@@ -114,11 +114,15 @@ function requireSealed(mode: AldarMode, value: SealedModeData): void {
       typeof value.iv !== 'string') throw new Error('Only encrypted mode-bound records may be cached');
 }
 export class OfflineCipherCache {
-  constructor(
-    private readonly backend: CipherStoreBackend,
-    readonly accountId: string,
-    readonly localDeviceId: string,
-  ) { requireScope(accountId, localDeviceId); }
+  private readonly backend: CipherStoreBackend;
+  readonly accountId: string;
+  readonly localDeviceId: string;
+  constructor(backend: CipherStoreBackend, accountId: string, localDeviceId: string) {
+    requireScope(accountId, localDeviceId);
+    this.backend = backend;
+    this.accountId = accountId;
+    this.localDeviceId = localDeviceId;
+  }
 
   private prefix(mode: AldarMode, kind: 'record' | 'outbox') {
     requireMode(mode);
