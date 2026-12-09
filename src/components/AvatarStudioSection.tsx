@@ -36,6 +36,7 @@ import type {
   WeatherCondition,
 } from '../types/dpc';
 import type { ResolvedAvatarContext } from '../utils/avatarContextEngine';
+import { AVATAR_QUALITY_PRESETS } from '../rendering/avatarQuality';
 import { ToggleSwitch } from './ToggleSwitch';
 
 type StudioTab = 'context' | 'model' | 'voice';
@@ -348,6 +349,32 @@ export function AvatarStudioSection({
       {/* Tab 2: Replace Built-In Avatar with Custom Model */}
       {tab === 'model' && (
         <div className="space-y-5 p-5">
+          <div className="rounded-xl border border-white/[0.12] bg-[#0B1115] p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#ECEFF4]">3D graphics quality</h3>
+              <span className="text-[11px] text-[#94A3B8]">
+                Auto adapts to mobile or desktop hardware
+              </span>
+            </div>
+            <div role="group" aria-label="3D graphics quality" className="mt-3 flex flex-wrap gap-2">
+              {AVATAR_QUALITY_PRESETS.map((preset) => (
+                <button key={preset} type="button"
+                  onClick={() => onUpdateConfig({ renderQuality: preset })}
+                  aria-pressed={(config.renderQuality || 'auto') === preset}
+                  className={`rounded-lg border px-3 py-1.5 text-xs capitalize transition-colors ${(config.renderQuality || 'auto') === preset
+                    ? 'border-[#D4A359] bg-[#D4A359]/15 text-[#ECEFF4]'
+                    : 'border-white/10 text-[#94A3B8] hover:border-white/30'}`}>
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-[#94A3B8]">
+              Ultra targets crisp shading, shadows, and higher resolution on capable GPUs, with
+              a safety cap on render resolution. True photorealism also requires a detailed,
+              properly rigged GLB avatar with PBR textures, facial morph targets and animation.
+              The bundled procedural avatar is a visual fallback, not a photoreal scanned model.
+            </p>
+          </div>
           <div className="flex flex-col gap-3 border-b border-white/[0.08] pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-medium text-[#ECEFF4]">
