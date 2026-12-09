@@ -57,7 +57,7 @@ export async function validateGlbFile(file: File): Promise<AvatarAssetAssessment
       if (!item || typeof item !== 'object') continue;
       const uri = (item as { uri?: unknown }).uri;
       if (uri === undefined) continue; // BufferView-backed embedded GLB resource
-      if (typeof uri !== 'string' || !/^data:(image\\/(png|jpeg|webp)|application\\/octet-stream);base64,/i.test(uri)) {
+      if (typeof uri !== 'string' || !/^data:(image\/(png|jpeg|webp)|application\/octet-stream);base64,/i.test(uri)) {
         return { valid: false, reason: 'GLB references external or unsupported resources.' };
       }
     }
