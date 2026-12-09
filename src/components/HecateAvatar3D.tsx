@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { captureAvatarGpuEnvironment, resolveAvatarGraphicsQuality, type AvatarQualityPreset, type AvatarGraphicsProfile } from '../rendering/avatarQuality';
 import { assessGlbModelStats, morphIndex } from '../rendering/avatarModelValidation';
+import { chooseAvatarAnimationClip } from '../rendering/animationSelection';
 import type { AvatarState } from '../types/dpc';
 import type { ResolvedAvatarContext } from '../utils/avatarContextEngine';
 
@@ -350,7 +351,7 @@ export function HecateAvatar3D({
     scene: THREE.Scene;
     alderRoot: THREE.Group;
     customRoot: THREE.Group;
-    setMixer: (mixer: THREE.AnimationMixer | null) => void;
+    setMixer: (mixer: THREE.AnimationMixer | null, clips?: readonly THREE.AnimationClip[]) => void;
     setSpeechTargets: (targets: Array<{ mesh: THREE.Mesh; index: number }>) => void;
     getGraphicsProfile: () => AvatarGraphicsProfile;
     isSoftwareGl: boolean;
@@ -482,8 +483,7 @@ export function HecateAvatar3D({
 
         if (gltf.animations && gltf.animations.length > 0) {
           const mixer = new THREE.AnimationMixer(model);
-          mixer.clipAction(gltf.animations[0]).play();
-          bundle.setMixer(mixer);
+          bundle.setMixer(mixer, gltf.animations);
         }
       },
       undefined,
@@ -1320,13 +1320,24 @@ export function HecateAvatar3D({
     }
 
     let customMixer: THREE.AnimationMixer | null = null;
+    let activeRigAction: THREE.AnimationAction | null = null;
+    let rigActions: Partial<Record<AvatarState, THREE.AnimationAction>> = {};
     let speechTargets: Array<{ mesh: THREE.Mesh; index: number }> = [];
     sceneBundleRef.current = {
       scene,
       alderRoot: character,
       customRoot,
-      setMixer: (m) => {
+      setMixer: (m, clips = []) => {
+        customMixer?.stopAllAction();
         customMixer = m;
+        activeRigAction = null;
+        rigActions = {};
+        if (!m) return;
+        const names = clips.map(c => c.name);
+        for (const state of ['idle', 'listening', 'thinking', 'acting', 'speaking'] as const) {
+          const index = chooseAvatarAnimationClip(names, state);
+          if (index !== null) rigActions[state] = m.clipAction(clips[index]);
+        }
       },
       setSpeechTargets: (targets) => { speechTargets = targets; },
       getGraphicsProfile: () => graphics,
@@ -1413,7 +1424,15 @@ export function HecateAvatar3D({
 
       if (!isPaused) {
         elapsed += dt * speedMult;
-        if (customMixer) customMixer.update(dt);
+        if (customMixer) {
+          const nextAction = rigActions[curState] ?? rigActions.idle;
+          if (nextAction && nextAction !== activeRigAction) {
+            activeRigAction?.fadeOut(0.25);
+            nextAction.reset().setEffectiveWeight(1).fadeIn(0.25).play();
+            activeRigAction = nextAction;
+          }
+          customMixer.update(dt);
+        }
       }
 
       // Toggle active 3D outfit geometry
