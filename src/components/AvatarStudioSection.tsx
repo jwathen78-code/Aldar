@@ -408,12 +408,12 @@ export function AvatarStudioSection({
           )}
 
           <div className="grid gap-4 md:grid-cols-3">
-            {/* Custom .glb / .gltf */}
+            {/* Custom self-contained .glb */}
             <div className="flex flex-col justify-between gap-4 rounded-lg border border-white/[0.08] bg-[#090B0E] p-4">
               <div>
                 <div className="flex items-center gap-2 text-xs font-medium text-[#ECEFF4]">
                   <Box className="h-4 w-4 text-[#D4A359]" />
-                  3D Model (.glb / .gltf)
+                  3D Model (.glb)
                 </div>
                 <p className="mt-1.5 text-[11px] leading-relaxed text-[#94A3B8]">
                   Replaces the 3D scene mesh via Three.js GLTFLoader. Auto-scaled, grounded on the forest stone plinth, with embedded animation clips or idle breathing.
@@ -422,7 +422,7 @@ export function AvatarStudioSection({
               <input
                 ref={glbInputRef}
                 type="file"
-                accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+                accept=".glb,model/gltf-binary"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
