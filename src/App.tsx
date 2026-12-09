@@ -592,6 +592,12 @@ export default function App() {
   };
 
   const handleSendPrompt = async (prompt: string) => {
+    // Never create temporary/nonpersistent conversations in the preview.
+    // Unlockable encrypted storage plus native MFA must be available first.
+    if (state.componentHealth.cloudAi === 'offline') {
+      showToast('Chat is locked until verified authentication and encrypted persistent memory are available');
+      return;
+    }
     const nowTime = formatTimestamp().split(' ')[1] ?? '00:00:00';
     const userMsg: AgentMessage = {
       id: `msg-u-${Date.now()}`,
