@@ -71,7 +71,7 @@ const INITIAL_MESSAGES: AgentMessage[] = [
     id: 'msg-welcome',
     role: 'model',
     provider: 'gemini',
-    text: 'Right then. Alder here—the Hecate bridge on your S25 Ultra is up and steady. Everything at the OS policy layer stays under your authority; I can inspect status, open discoverable apps, or queue policy proposals for you to sign off. Where do you want to start?',
+    text: 'Aldar browser preview is not connected to Android or Windows security services. Policy settings, VPN, app launching and device enrollment are unavailable until verified native components are installed.',
     timestamp: '08:00:22',
   },
 ];
@@ -82,7 +82,7 @@ function loadInitialState(): DpcSystemState {
     const raw = window.localStorage.getItem(DPC_STORAGE_KEY);
     if (!raw) return structuredClone(INITIAL_DPC_STATE);
     const parsed = JSON.parse(raw) as Partial<DpcSystemState>;
-    if (!parsed || parsed.deviceModel !== 'SM-S938U' || !Array.isArray(parsed.policies)) {
+    if (!parsed || !Array.isArray(parsed.policies)) {
       return structuredClone(INITIAL_DPC_STATE);
     }
     const validModels: DpcSystemState['avatarModel'][] = [
@@ -105,6 +105,20 @@ function loadInitialState(): DpcSystemState {
     return {
       ...structuredClone(INITIAL_DPC_STATE),
       ...parsed,
+      // Browser storage is user-controlled demo state, not OS verification.
+      deviceModel: INITIAL_DPC_STATE.deviceModel,
+      firmwareLabel: INITIAL_DPC_STATE.firmwareLabel,
+      authority: 'unprovisioned',
+      knoxSdkAvailable: false,
+      knoxLicenseActive: false,
+      directBootReady: false,
+      userUnlocked: false,
+      lastReconciledAt: 'Never',
+      lastBootEvent: 'NOT_VERIFIED',
+      policies: parsed.policies.map(policy => ({ ...policy, actualEnabled: false })),
+      certificates: [],
+      installedApps: [],
+      auditLog: [],
       avatarModel: migratedModel,
       avatarConfig: {
         ...structuredClone(INITIAL_AVATAR_CONFIG),
@@ -121,11 +135,8 @@ function loadInitialState(): DpcSystemState {
         customModelKind: null,
         customVoiceSampleName: null,
       },
-      vpn: { ...INITIAL_DPC_STATE.vpn, ...(parsed.vpn ?? {}) },
-      componentHealth: {
-        ...INITIAL_DPC_STATE.componentHealth,
-        ...(parsed.componentHealth ?? {}),
-      },
+      vpn: structuredClone(INITIAL_DPC_STATE.vpn),
+      componentHealth: structuredClone(INITIAL_DPC_STATE.componentHealth),
     };
   } catch {
     return structuredClone(INITIAL_DPC_STATE);
@@ -1049,6 +1060,9 @@ export default function App() {
 
   return (
     <div className="hecate-ambient-shell min-h-screen text-[#EEF1F6]">
+      <div role="status" className="border-b border-amber-500/30 bg-amber-950/40 px-4 py-2 text-center text-xs text-amber-200">
+        Development preview only — no verified FIDO2/TOTP session, connected DPC, Windows security agent or working VPN. Device actions are not enforced.
+      </div>
       {/* Sticky Top Header (h-12 = 48px) */}
       <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-white/[0.08] bg-[#07090C]/90 px-4 backdrop-blur-md lg:px-6">
         <div className="flex items-center gap-2.5">
