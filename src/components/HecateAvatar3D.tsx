@@ -3,12 +3,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { captureAvatarGpuEnvironment, resolveAvatarGraphicsQuality, type AvatarQualityPreset } from '../rendering/avatarQuality';
 import type { AvatarState } from '../types/dpc';
 import type { ResolvedAvatarContext } from '../utils/avatarContextEngine';
 
 interface HecateAvatar3DProps {
   state: AvatarState;
   mode: 'full' | 'bust';
+  renderQuality?: AvatarQualityPreset;
   context: ResolvedAvatarContext;
   accentHex?: string;
   paused?: boolean;
@@ -323,6 +325,7 @@ export function HecateAvatar3D({
   state,
   mode,
   context,
+  renderQuality = 'auto',
   accentHex = '#34D399',
   paused = false,
   customGlbUrl = null,
@@ -337,6 +340,7 @@ export function HecateAvatar3D({
   const contextRef = useRef<ResolvedAvatarContext>(context);
   const accentRef = useRef<string>(accentHex);
   const pausedRef = useRef<boolean>(paused);
+  const qualityRef = useRef<AvatarQualityPreset>(renderQuality);
   const transitionCamRef = useRef<boolean>(false);
   const onErrorRef = useRef(onCustomModelError);
 
@@ -371,6 +375,10 @@ export function HecateAvatar3D({
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+
+  useEffect(() => {
+    qualityRef.current = renderQuality;
+  }, [renderQuality]);
 
   useEffect(() => {
     onErrorRef.current = onCustomModelError;
@@ -461,6 +469,9 @@ export function HecateAvatar3D({
     const isSoftwareGl = detectSoftwareWebGL();
     const width = Math.max(container.clientWidth, 240);
     const height = Math.max(container.clientHeight, 240);
+    const gpuEnvironment = captureAvatarGpuEnvironment(width, height, isSoftwareGl);
+    let graphics = resolveAvatarGraphicsQuality(qualityRef.current, gpuEnvironment);
+    let activePreset: AvatarQualityPreset = qualityRef.current;
 
     const initCtx = contextRef.current;
     const scene = new THREE.Scene();
@@ -476,20 +487,20 @@ export function HecateAvatar3D({
     }
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
+      antialias: graphics.antialias,
+      powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.98;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(graphics.pixelRatio);
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = graphics.shadowMapSize > 0;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+    const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), graphics.maxAnisotropy);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
@@ -523,8 +534,8 @@ export function HecateAvatar3D({
 
     const keyLight = new THREE.DirectionalLight(initCtx.scene.keyHex, initCtx.scene.keyIntensity);
     keyLight.position.set(2.2, 3.4, 2.6);
-    keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.castShadow = graphics.shadowMapSize > 0;
+    keyLight.shadow.mapSize.set(Math.max(graphics.shadowMapSize, 1), Math.max(graphics.shadowMapSize, 1));
     keyLight.shadow.camera.near = 0.5;
     keyLight.shadow.camera.far = 12;
     keyLight.shadow.camera.left = -2;
@@ -1288,6 +1299,8 @@ export function HecateAvatar3D({
         const h = Math.max(Math.floor(entry.contentRect.height), 120);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        graphics = resolveAvatarGraphicsQuality(qualityRef.current, captureAvatarGpuEnvironment(w, h, isSoftwareGl));
+        renderer.setPixelRatio(graphics.pixelRatio);
         renderer.setSize(w, h);
       }
     });
@@ -1322,6 +1335,21 @@ export function HecateAvatar3D({
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
+      if (qualityRef.current !== activePreset) {
+        activePreset = qualityRef.current;
+        graphics = resolveAvatarGraphicsQuality(activePreset, captureAvatarGpuEnvironment(
+          container.clientWidth, container.clientHeight, isSoftwareGl,
+        ));
+        renderer.setPixelRatio(graphics.pixelRatio);
+        renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+        renderer.shadowMap.enabled = graphics.shadowMapSize > 0;
+        keyLight.castShadow = graphics.shadowMapSize > 0;
+        const shadowSize = Math.max(1, graphics.shadowMapSize);
+        keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+        keyLight.shadow.map?.dispose();
+        keyLight.shadow.map = null;
+        keyLight.shadow.needsUpdate = true;
+      }
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 
