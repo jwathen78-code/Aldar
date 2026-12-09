@@ -17,6 +17,8 @@ import { PoliciesView } from './components/PoliciesView';
 import { ReliabilityView } from './components/ReliabilityView';
 import { SecurityManagementView } from './components/SecurityManagementView';
 import { validateGlbFile } from './rendering/avatarModelValidation';
+import { PREVIEW_UI_STORAGE_KEY, parseVisualPreferences, serializeVisualPreferences } from './security/previewPrefs';
+import type { AldarMode } from './domain/workspaces';
 import { VpnDnsView } from './components/VpnDnsView';
 import {
   AVATAR_URL,
@@ -39,7 +41,6 @@ import type {
 } from './types/dpc';
 import { resolveAvatarContext } from './utils/avatarContextEngine';
 import {
-  DPC_STORAGE_KEY,
   appendAuditLog,
   formatTimestamp,
   parsePolicyBackup,
@@ -78,76 +79,38 @@ const INITIAL_MESSAGES: AgentMessage[] = [
 ];
 
 function loadInitialState(): DpcSystemState {
-  if (typeof window === 'undefined') return structuredClone(INITIAL_DPC_STATE);
+  // Never restore unencrypted conversations, memories, approvals, or fabricated
+  // Android security status from legacy browser localStorage.
+  const initial = structuredClone(INITIAL_DPC_STATE);
+  if (typeof window === 'undefined') return initial;
   try {
-    const raw = window.localStorage.getItem(DPC_STORAGE_KEY);
-    if (!raw) return structuredClone(INITIAL_DPC_STATE);
-    const parsed = JSON.parse(raw) as Partial<DpcSystemState>;
-    if (!parsed || !Array.isArray(parsed.policies)) {
-      return structuredClone(INITIAL_DPC_STATE);
+    const safe = parseVisualPreferences(
+      window.localStorage.getItem(PREVIEW_UI_STORAGE_KEY)
+    );
+    if (safe) {
+      initial.avatarAccent = safe.avatarAccent;
+      initial.avatarModel = ['3d_relief', '3d_full', '3d_bust'].includes(safe.avatarModel)
+        ? safe.avatarModel : '3d_relief';
+      initial.avatarConfig.renderQuality = safe.renderQuality;
     }
-    const validModels: DpcSystemState['avatarModel'][] = [
-      '3d_relief',
-      '3d_full',
-      '3d_bust',
-      'portrait_bust',
-      'custom_video',
-    ];
-    const migratedModel = validModels.includes(parsed.avatarModel as DpcSystemState['avatarModel'])
-      ? (parsed.avatarModel as DpcSystemState['avatarModel'])
-      : '3d_relief';
-
-    const savedAvatar = parsed.avatarConfig;
-    const isOldDefaultVoice =
-      savedAvatar?.voiceName === 'Charon' &&
-      typeof savedAvatar?.voiceStyle === 'string' &&
-      savedAvatar.voiceStyle.startsWith('Warm, resonant southern British English male');
-
-    return {
-      ...structuredClone(INITIAL_DPC_STATE),
-      ...parsed,
-      // Browser storage is user-controlled demo state, not OS verification.
-      deviceModel: INITIAL_DPC_STATE.deviceModel,
-      firmwareLabel: INITIAL_DPC_STATE.firmwareLabel,
-      authority: 'unprovisioned',
-      knoxSdkAvailable: false,
-      knoxLicenseActive: false,
-      directBootReady: false,
-      userUnlocked: false,
-      lastReconciledAt: 'Never',
-      lastBootEvent: 'NOT_VERIFIED',
-      policies: parsed.policies.map(policy => ({ ...policy, actualEnabled: false })),
-      certificates: [],
-      installedApps: [],
-      auditLog: [],
-      avatarModel: migratedModel,
-      avatarConfig: {
-        ...structuredClone(INITIAL_AVATAR_CONFIG),
-        ...(savedAvatar ?? {}),
-        ...(isOldDefaultVoice
-          ? {
-              voiceName: INITIAL_AVATAR_CONFIG.voiceName,
-              voiceStyle: INITIAL_AVATAR_CONFIG.voiceStyle,
-              voiceRate: INITIAL_AVATAR_CONFIG.voiceRate,
-            }
-          : {}),
-        // Object URLs do not survive reloads; clear stale custom filenames gracefully
-        customModelName: null,
-        customModelKind: null,
-        customVoiceSampleName: null,
-      },
-      vpn: structuredClone(INITIAL_DPC_STATE.vpn),
-      componentHealth: structuredClone(INITIAL_DPC_STATE.componentHealth),
-    };
   } catch {
-    return structuredClone(INITIAL_DPC_STATE);
+    // Local preferences are optional; no plaintext private data is loaded.
   }
+  return initial;
 }
 
 export default function App() {
   const [section, setSection] = useState<DpcSection>('dashboard');
   const [state, setState] = useState<DpcSystemState>(loadInitialState);
   const [messages, setMessages] = useState<AgentMessage[]>(INITIAL_MESSAGES);
+  const [activeMode, setActiveMode] = useState<AldarMode>('personal');
+  // Volatile preview partitions. Production must use authenticated encrypted storage.
+  const modeSnapshots = useRef<Record<AldarMode, {
+    memory: DpcSystemState['memory']; messages: AgentMessage[];
+  }>>({
+    personal: { memory: [], messages: INITIAL_MESSAGES },
+    work: { memory: [], messages: INITIAL_MESSAGES },
+  });
   const [avatarState, setAvatarState] = useState<AvatarState>('idle');
   const [isSending, setIsSending] = useState(false);
   const [isSynthesizingVoice, setIsSynthesizingVoice] = useState(false);
@@ -175,11 +138,17 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(DPC_STORAGE_KEY, JSON.stringify(state));
+      // Explicit allowlist: previews may retain non-sensitive visuals only.
+      // Sensitive memory requires an unlocked, encrypted mode-specific store.
+      window.localStorage.setItem(PREVIEW_UI_STORAGE_KEY, serializeVisualPreferences({
+        renderQuality: state.avatarConfig.renderQuality || 'auto',
+        avatarModel: state.avatarModel,
+        avatarAccent: state.avatarAccent,
+      }));
     } catch {
-      // Ignore quota errors in restricted browsing modes
+      // Restricted storage cannot be used as a security credential.
     }
-  }, [state]);
+  }, [state.avatarConfig.renderQuality, state.avatarModel, state.avatarAccent]);
 
   useEffect(() => {
     const activeUrls = urlsRef.current;
@@ -207,6 +176,29 @@ export default function App() {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
   }, []);
+
+  const handleSwitchMode = (next: AldarMode) => {
+    if (next === activeMode) return;
+    if (isSending || isSynthesizingVoice) {
+      showToast('Finish the active operation before switching modes');
+      return;
+    }
+    // No cross-mode transcript or memory is copied. Only visually distinct
+    // independent in-memory partitions are available in this development preview.
+    modeSnapshots.current[activeMode] = { memory: [...state.memory], messages: [...messages] };
+    const nextSnapshot = modeSnapshots.current[next];
+    handleStopSpeakingOnModeSwitch();
+    setState(prev => ({ ...prev, memory: [...nextSnapshot.memory] }));
+    setMessages([...nextSnapshot.messages]);
+    setActiveMode(next);
+  };
+
+  const handleStopSpeakingOnModeSwitch = () => {
+    window.cancelAnimationFrame(audioMeterRafRef.current);
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setAvatarState('idle');
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -370,7 +362,7 @@ export default function App() {
   const handleTestVoice = useCallback(() => {
     const speaker = state.avatarConfig.name.trim() || 'Alder';
     void speakText(
-      `Right then. ${speaker} here. All system policies on your S25 Ultra are sorted and steady under your exclusive authority.`,
+      `Right then. ${speaker} here. This is the Aldar 3D development preview. Phone and Windows security settings are not connected.`,
       true
     );
   }, [speakText, state.avatarConfig.name]);
@@ -498,141 +490,42 @@ export default function App() {
     }));
   }, []);
 
-  const handleChangeAuthority = (authority: ManagementAuthority) => {
-    setState((prev) => {
-      const updated: DpcSystemState = {
-        ...prev,
-        authority,
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'AUTHORITY_CHANGED',
-          `Management authority set to ${authority}`
-        ),
-      };
-      return reconcilePolicies(updated).nextState;
-    });
-    showToast(`Authority updated to ${authority.replace('_', ' ')}`);
+  const handleChangeAuthority = (_authority: ManagementAuthority) => {
+    showToast('Native Device Owner state cannot be changed from the browser preview');
   };
 
-  const handleToggleKnoxLicense = (active: boolean) => {
-    setState((prev) => {
-      const updated: DpcSystemState = {
-        ...prev,
-        knoxLicenseActive: active,
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'KNOX_LICENSE_UPDATED',
-          `Samsung Knox Enterprise license ${active ? 'activated' : 'deactivated'}`
-        ),
-      };
-      return reconcilePolicies(updated).nextState;
-    });
-    showToast(`Knox license ${active ? 'activated' : 'deactivated'}`);
+  const handleToggleKnoxLicense = (_active: boolean) => {
+    showToast('Knox license changes require an authorized native Samsung API session');
   };
 
-  const handleTogglePolicy = (policyKey: string, nextEnabled: boolean) => {
-    setState((prev) => {
-      const target = prev.policies.find((p) => p.key === policyKey);
-      if (!target) return prev;
-      const canApply =
-        prev.authority !== 'unprovisioned' &&
-        (!target.requiresDeviceOwner || prev.authority === 'device_owner') &&
-        (!target.requiresKnox || (prev.knoxSdkAvailable && prev.knoxLicenseActive));
-
-      return {
-        ...prev,
-        policies: prev.policies.map((p) =>
-          p.key === policyKey
-            ? { ...p, desiredEnabled: nextEnabled, actualEnabled: canApply ? nextEnabled : false }
-            : p
-        ),
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'POLICY_UPDATED',
-          `${target.title} -> ${nextEnabled ? 'ENFORCED' : 'DISABLED'}`
-        ),
-      };
-    });
+  const handleTogglePolicy = (_policyKey: string, _enabled: boolean) => {
+    showToast('Policy write blocked until native OWNER MFA and approval are implemented');
   };
 
   const handleReconcile = () => {
-    let repairedCount = 0;
-    setState((prev) => {
-      const res = reconcilePolicies(prev);
-      repairedCount = res.repaired;
-      return res.nextState;
-    });
-    showToast(
-      repairedCount > 0
-        ? `Reconciled ${repairedCount} drifted policy(ies) with Android DPM`
-        : 'All desired policies match Android DPM state'
-    );
+    showToast('No Android DPC is attached to this browser preview');
   };
 
   const handleSimulateDrift = () => {
-    setState((prev) => {
-      const candidate = prev.policies.find(
-        (p) => p.desiredEnabled && p.actualEnabled && p.systemEnforced
-      );
-      if (!candidate) return prev;
-      return {
-        ...prev,
-        policies: prev.policies.map((p) =>
-          p.key === candidate.key ? { ...p, actualEnabled: false } : p
-        ),
-        auditLog: appendAuditLog(
-          prev,
-          'DPC_RECONCILE',
-          'DRIFT_DETECTED',
-          `Simulated drift on ${candidate.key}: desired=true, actual=false`
-        ),
-      };
-    });
-    showToast('Simulated policy drift — click Reconcile to repair');
+    showToast('Device drift simulation is disabled until verified native status exists');
   };
 
-  const handleResolveProposal = (proposalId: string, decision: 'approved' | 'rejected') => {
-    setState((prev) => resolvePolicyProposal(prev, proposalId, decision));
-    showToast(
-      decision === 'approved'
-        ? `Proposal ${proposalId} authorized by OWNER`
-        : `Proposal ${proposalId} rejected`
-    );
+  const handleResolveProposal = (_proposalId: string, _decision: 'approved' | 'rejected') => {
+    showToast('Native OWNER approval is unavailable; no policy changed');
   };
 
   const handleToggleComponent = (key: keyof DpcSystemState['componentHealth']) => {
-    setState((prev) => {
-      const current = prev.componentHealth[key];
-      const nextVal =
-        key === 'cloudAi'
-          ? current === 'connected'
-            ? 'offline'
-            : 'connected'
-          : key === 'internet'
-            ? current === 'online'
-              ? 'offline'
-              : 'online'
-            : current === 'running'
-              ? 'stopped'
-              : 'running';
-
-      return {
-        ...prev,
-        componentHealth: {
-          ...prev.componentHealth,
-          [key]: nextVal,
-        },
-        auditLog: appendAuditLog(
-          prev,
-          'RELIABILITY',
-          'COMPONENT_STATE',
-          `${key} -> ${nextVal} (OS-enforced policies unchanged)`
-        ),
-      };
-    });
+    if (key !== 'avatarEngine') {
+      showToast('No connected Android or Windows component can be controlled from this preview');
+      return;
+    }
+    setState(prev => ({
+      ...prev,
+      componentHealth: {
+        ...prev.componentHealth,
+        avatarEngine: prev.componentHealth.avatarEngine === 'running' ? 'stopped' : 'running',
+      },
+    }));
   };
 
   const handleExportBackup = () => {
@@ -641,158 +534,46 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `hecate-s25u-dpc-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `aldar-preview-policy-template-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Exported local JSON policy backup');
+    showToast('Exported preview policy template only; no device settings were backed up');
   };
 
-  const handleImportBackup = (rawJson: string): { ok: boolean; message: string } => {
-    const parsed = parsePolicyBackup(rawJson);
-    if (!parsed.ok) {
-      return { ok: false, message: parsed.error };
-    }
-    const desiredMap = new Map(parsed.policies.map((p) => [p.key, p.desiredEnabled]));
-    setState((prev) => {
-      const updated: DpcSystemState = {
-        ...prev,
-        policies: prev.policies.map((p) =>
-          desiredMap.has(p.key) ? { ...p, desiredEnabled: desiredMap.get(p.key)! } : p
-        ),
-        vpn: parsed.vpn ? { ...prev.vpn, ...parsed.vpn, independentOfAi: true } : prev.vpn,
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'BACKUP_RESTORED',
-          `Restored ${parsed.policies.length} policy setting(s) from local JSON backup`
-        ),
-      };
-      return reconcilePolicies(updated).nextState;
-    });
-    showToast(`Restored ${parsed.policies.length} policy settings`);
-    return { ok: true, message: `Restored and reconciled ${parsed.policies.length} policies.` };
+  const handleImportBackup = (_rawJson: string): { ok: boolean; message: string } => {
+    return {
+      ok: false,
+      message: 'Device policy restoration is disabled until native owner authentication exists.',
+    };
   };
 
   const handleDeprovision = () => {
-    setState((prev) => {
-      const cleared: DpcSystemState = {
-        ...prev,
-        authority: 'unprovisioned',
-        policies: prev.policies.map((p) => ({ ...p, actualEnabled: false })),
-        vpn: { ...prev.vpn, alwaysOnEnabled: false, lockdownMode: false, status: 'disconnected' },
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'DEPROVISIONED',
-          'Executed clearDeviceOwnerApp(com.hecate.dpc); management authority released'
-        ),
-      };
-      return cleared;
-    });
-    showToast('Device Owner authority cleared');
+    showToast('Deprovisioning is unavailable without verified native OWNER authentication');
   };
 
-  const handleAddCertificate = (alias: string, subject: string, expires: string) => {
-    const fpRaw = computeEntryHash(`${alias}|${subject}|${expires}`);
-    const fingerprint = fpRaw.match(/.{1,2}/g)?.join(':') ?? fpRaw;
-    setState((prev) => ({
-      ...prev,
-      certificates: [
-        {
-          id: `cert-${Date.now()}`,
-          alias,
-          subject,
-          fingerprint,
-          installedBy: 'OWNER',
-          expires,
-        },
-        ...prev.certificates,
-      ],
-      auditLog: appendAuditLog(
-        prev,
-        'OWNER',
-        'CA_CERT_INSTALLED',
-        `Installed CA cert "${alias}" (${subject})`
-      ),
-    }));
-    showToast(`Installed CA certificate ${alias}`);
+  const handleAddCertificate = (_alias: string, _subject: string, _expires: string) => {
+    showToast('Certificate installation requires authenticated Android system APIs');
   };
 
-  const handleRevokeCertificate = (id: string) => {
-    setState((prev) => {
-      const target = prev.certificates.find((c) => c.id === id);
-      if (!target) return prev;
-      return {
-        ...prev,
-        certificates: prev.certificates.filter((c) => c.id !== id),
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'CA_CERT_REVOKED',
-          `Revoked CA cert "${target.alias}"`
-        ),
-      };
-    });
-    showToast('CA certificate revoked');
+  const handleRevokeCertificate = (_id: string) => {
+    showToast('Certificate revocation requires authenticated Android system APIs');
   };
 
-  const handleUpdateVpn = (patch: Partial<VpnDnsConfig>, auditDetail: string) => {
-    setState((prev) => ({
-      ...prev,
-      vpn: { ...prev.vpn, ...patch, independentOfAi: true },
-      auditLog: appendAuditLog(prev, 'VPN_MODULE', 'VPN_CONFIG_UPDATED', auditDetail),
-    }));
+  const handleUpdateVpn = (_patch: Partial<VpnDnsConfig>, _auditDetail: string) => {
+    showToast('VPN/DNS changes are disabled: no operational tunnel or DPC session');
   };
 
   const handleSimulateDropRecover = () => {
-    setState((prev) => ({
-      ...prev,
-      vpn: {
-        ...prev.vpn,
-        status: prev.vpn.alwaysOnEnabled ? 'reconnecting' : 'disconnected',
-        lastError: null,
-      },
-      auditLog: appendAuditLog(
-        prev,
-        'VPN_MODULE',
-        'VPN_RECONNECT_START',
-        'Network handoff detected; initiating independent tunnel restore'
-      ),
-    }));
-
-    window.setTimeout(() => {
-      setState((prev) => {
-        if (!prev.vpn.alwaysOnEnabled) return prev;
-        return {
-          ...prev,
-          vpn: { ...prev.vpn, status: 'connected', lastError: null },
-          auditLog: appendAuditLog(
-            prev,
-            'VPN_MODULE',
-            'VPN_RECONNECTED',
-            `Restored ${prev.vpn.protocol} tunnel to ${prev.vpn.endpoint}`
-          ),
-        };
-      });
-      showToast('VPN tunnel restored');
-    }, 600);
+    showToast('Cannot simulate a real VPN connection in this browser preview');
   };
 
   const handleSimulateTunnelError = () => {
-    const errText = `Handshake timeout reaching ${state.vpn.endpoint}. ${
-      state.vpn.lockdownMode
-        ? 'Lockdown mode is blocking non-VPN traffic.'
-        : 'Enable lockdown mode to block fallback traffic.'
-    }`;
-    setState((prev) => ({
-      ...prev,
-      vpn: { ...prev.vpn, status: 'error', lastError: errText },
-      auditLog: appendAuditLog(prev, 'VPN_MODULE', 'VPN_ERROR', errText),
-    }));
+    showToast('VPN is not configured and no live tunnel is available');
   };
 
   const handleRunScenario = (id: FailureScenarioId) => {
     setState((prev) => runReliabilityScenario(prev, id).nextState);
+    showToast('Browser-only simulation; no phone or Windows security test was run');
   };
 
   const handleRunAllScenarios = () => {
@@ -803,32 +584,20 @@ export default function App() {
       }
       return current;
     });
-    showToast('Executed all 9 reliability failure scenarios');
+    showToast('Ran 9 browser simulations; no native reliability test was run');
   };
 
-  const handleLaunchApp = (packageName: string) => {
-    setState((prev) => {
-      const target = prev.installedApps.find((a) => a.packageName === packageName);
-      if (!target || target.status === 'suspended') return prev;
-      return {
-        ...prev,
-        installedApps: prev.installedApps.map((app) => {
-          if (app.packageName === packageName) return { ...app, status: 'foreground' };
-          if (app.status === 'foreground') return { ...app, status: 'running' };
-          return app;
-        }),
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'APP_LAUNCHED',
-          `Brought ${target.label} (${target.packageName}) to foreground`
-        ),
-      };
-    });
-    showToast(`Launched ${packageName}`);
+  const handleLaunchApp = (_packageName: string) => {
+    showToast('Real app launching requires the native Android/Windows launcher');
   };
 
   const handleSendPrompt = async (prompt: string) => {
+    // Never create temporary/nonpersistent conversations in the preview.
+    // Unlockable encrypted storage plus native MFA must be available first.
+    if (state.componentHealth.cloudAi === 'offline') {
+      showToast('Chat is locked until verified authentication and encrypted persistent memory are available');
+      return;
+    }
     const nowTime = formatTimestamp().split(' ')[1] ?? '00:00:00';
     const userMsg: AgentMessage = {
       id: `msg-u-${Date.now()}`,
@@ -858,6 +627,7 @@ export default function App() {
     setAvatarState('thinking');
 
     const deviceSnapshot = {
+      activeMode,
       deviceModel: state.deviceModel,
       authority: state.authority,
       knoxLicenseActive: state.knoxLicenseActive,
@@ -1073,7 +843,7 @@ export default function App() {
   return (
     <div className="hecate-ambient-shell min-h-screen text-[#EEF1F6]">
       <div role="status" className="border-b border-amber-500/30 bg-amber-950/40 px-4 py-2 text-center text-xs text-amber-200">
-        Development preview only — no verified FIDO2/TOTP session, connected DPC, Windows security agent or working VPN. Device actions are not enforced.
+        Development preview only — no verified FIDO2/TOTP session, connected DPC, Windows security agent or working VPN. Device actions are not enforced. Browser chat and memory are volatile until secure offline storage is integrated.
       </div>
       {/* Sticky Top Header (h-12 = 48px) */}
       <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-white/[0.08] bg-[#07090C]/90 px-4 backdrop-blur-md lg:px-6">
@@ -1087,10 +857,24 @@ export default function App() {
             HECATE
           </span>
           <span className="hidden font-mono text-[11px] text-[#647082] sm:inline">
-            SM-S938U · Local DPC
+            Cross-platform development preview
           </span>
         </div>
 
+        <div className="flex items-center gap-2">
+          <div role="group" aria-label="Active Aldar mode"
+            className="flex rounded-lg border border-white/15 bg-black/30 p-0.5">
+            {(['personal', 'work'] as const).map(mode => (
+              <button key={mode} type="button"
+                disabled={isSending || isSynthesizingVoice}
+                aria-pressed={activeMode === mode}
+                onClick={() => handleSwitchMode(mode)}
+                className={`rounded-md px-2 py-1 text-[11px] capitalize disabled:opacity-40 ${activeMode === mode
+                  ? 'bg-[#D4A359]/20 text-[#EFD4A7]' : 'text-[#94A3B8]'}`}>
+                {mode}
+              </button>
+            ))}
+          </div>
         {/* Single primary CTA in header */}
         {pendingCount > 0 ? (
           <button
@@ -1110,6 +894,7 @@ export default function App() {
             Backup JSON
           </button>
         )}
+        </div>
       </header>
 
       <div className="mx-auto flex max-w-[1440px]">
@@ -1288,7 +1073,7 @@ export default function App() {
                     },
                     ...prev.memory,
                   ],
-                  auditLog: appendAuditLog(prev, 'OWNER', 'MEMORY_ADDED', text),
+                  auditLog: appendAuditLog(prev, 'OWNER', 'MEMORY_ADDED', `Preview ${activeMode} memory item added (content redacted)`),
                 }))
               }
               onToggleMemory={(id, approved) =>

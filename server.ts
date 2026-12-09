@@ -172,6 +172,7 @@ function collectAndroidFiles(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
 
   // SECURITY: No trusted device-local, two-factor session verifier exists yet.
@@ -417,7 +418,7 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, '127.0.0.1', () => {
     console.log(`Hecate server running at http://localhost:${PORT}`);
   });
 }

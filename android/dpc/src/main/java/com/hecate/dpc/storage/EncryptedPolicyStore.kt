@@ -5,6 +5,7 @@ import android.os.UserManager
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.security.MessageDigest
+import org.json.JSONObject
 
 /**
  * Strict split between:
@@ -40,6 +41,44 @@ object EncryptedPolicyStore {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
+
+    /**
+     * Durable, encrypted, INERT PENDING queue. No approval or policy mutation
+     * API exists yet. Only the OWNER console may eventually authorize one.
+     * Caller must already pass signature-protected IPC validation.
+     */
+    @Synchronized
+    fun recordPendingProposal(
+        context: Context,
+        proposalId: String,
+        provider: String,
+        policyKey: String,
+        proposedValue: Boolean,
+        rationale: String,
+    ): Boolean {
+        if (!isUserUnlocked(context)) return false
+        if (!proposalId.matches(Regex("^prop-[a-f0-9-]{36}$"))) return false
+        val prefs = openCredentialStore(context)
+        val prefix = "proposal.pending."
+        if (prefs.all.keys.count { it.startsWith(prefix) } >= 128) return false
+        val record = JSONObject()
+            .put("id", proposalId)
+            .put("status", "PENDING")
+            .put("provider", provider)
+            .put("key", policyKey)
+            .put("value", proposedValue)
+            .put("rationale", rationale)
+            .put("created", System.currentTimeMillis())
+        // commit() is synchronous. Never report PENDING if disk write failed.
+        return prefs.edit().putString(prefix + proposalId, record.toString()).commit()
+    }
+
+    fun getPendingProposalStatus(context: Context, proposalId: String): String {
+        if (!isUserUnlocked(context)) return "LOCKED"
+        if (!proposalId.matches(Regex("^prop-[a-f0-9-]{36}$"))) return "UNKNOWN"
+        return if (openCredentialStore(context)
+                .contains("proposal.pending.$proposalId")) "PENDING" else "UNKNOWN"
+    }
 
     fun loadDesiredPolicies(context: Context): Map<String, Boolean> {
         if (!isUserUnlocked(context)) return emptyMap()
