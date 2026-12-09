@@ -6,12 +6,12 @@ export const PREVIEW_UI_STORAGE_KEY = 'aldar.preview.visual.preferences.v1';
 export interface PreviewVisualPreferences {
   readonly renderQuality: AvatarQualityPreset;
   readonly avatarModel: '3d_relief' | '3d_full' | '3d_bust' | 'portrait_bust' | 'custom_video';
-  readonly avatarAccent: 'emerald' | 'amber' | 'violet' | 'ice' | 'rose';
+  readonly avatarAccent: 'brass' | 'silver' | 'emerald' | 'oxide';
 }
 const ALLOWED_MODELS = new Set([
   '3d_relief', '3d_full', '3d_bust', 'portrait_bust', 'custom_video',
 ]);
-const ALLOWED_ACCENTS = new Set(['emerald', 'amber', 'violet', 'ice', 'rose']);
+const ALLOWED_ACCENTS = new Set(['brass', 'silver', 'emerald', 'oxide']);
 
 export function parseVisualPreferences(raw: string | null): PreviewVisualPreferences | null {
   if (!raw || raw.length > 2048) return null;
