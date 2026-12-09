@@ -44,8 +44,11 @@ Checked the accessible `feat/windows-android-sync-foundation` GitHub tree and se
 
 ## P0 — Physical FIDO2 unlock and dedicated password vault
 
-- [ ] Aldar starts locked and requires an **enrolled physical FIDO2 security key on every new use/return after locking** on Android and Windows. Voice, password alone, mobile biometric alone, cloud logins, background agents and software passkeys do not substitute.
-- [ ] Verify fresh hardware-key challenge, presence and user verification using supported platform APIs, locally and **offline** where hardware/OS supports; fail closed rather than silently downgrade.
+- [ ] Aldar initial enrollment requires a **strong password** plus a verified **physical FIDO2 key or a TOTP authenticator app** (second factor). Never unlock with only one factor, voice, a remote provider or a background agent.
+- [ ] **After** successful password and second-factor setup, offer an optional **exactly four-digit PIN** in place of the password for routine first-factor entry; still require a registered FIDO2 key or TOTP code on **every** unlock.
+- [ ] The PIN option needs hardware-backed local rate limiting, persistence across restarts, secure key handling and failed-attempt controls; if unavailable, retain a strong-password requirement. Four digits alone have only 10,000 combinations.
+- [ ] First-factor reset, factor enrollment/revocation and PIN-to-password changes require the strong password, an existing second factor and fresh local owner confirmation. Recommend a separate second-factor device when using TOTP.
+- [ ] Verify FIDO2 fresh challenges or local TOTP with one-time replay protection, rate limits, secure provisioning and offline operation where supported. Keep assistant MFA separate from the **hardware-FIDO2-only** password vault.
 - [ ] Disable speech handling, private memory access and provider/native actions while Aldar is locked; revoke active control capability when leaving/locking.
 - [ ] Create an independently encrypted **Password Vault** that requires a **second, fresh hardware-key interaction** even if Aldar itself is unlocked.
 - [ ] Use vetted encryption, random vault DEK and hardware-backed FIDO2 PRF/hmac-secret key wrapping where supported. An ordinary FIDO2 login alone is **not** vault encryption.
@@ -127,7 +130,7 @@ Checked the accessible `feat/windows-android-sync-foundation` GitHub tree and se
 
 1. **Bootable Android:** installed APK selects as Home; live app launcher works and does not break phone connectivity.
 2. **Windows parity:** signed installer runs with functioning avatar and equivalent secure features.
-3. **Local security:** every Aldar session needs physical key; locally originated user commands work; cloned/remote/other-AI-instance commands fail; connected model *replies* remain usable as non-executable data.
+3. **Local security:** every Aldar session requires password **or approved 4-digit PIN** plus an enrolled **FIDO2 key or authenticator TOTP**. Locally originated user commands work only after both factors; cloned/remote/other-AI-instance commands fail; model *replies* remain non-executable data.
 4. **Vault:** physical FIDO2 key is necessary for a separate fresh vault unlock, including offline on tested hardware; no bypass or cloud plaintext.
 5. **Continuity:** offline model/voice where supported; searchable persistent conversation records; encrypted Android/Windows sync converges without data loss.
 6. **Organization:** separate Personal/Work memory, visible non-temporary chats, project Spaces, reviewed auto filing and verified non-leakage.
