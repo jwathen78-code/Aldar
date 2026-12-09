@@ -83,9 +83,9 @@ export async function decryptModeEnvelope(
   if (!sealed || sealed.format !== 'aldar-aesgcm-v1' || sealed.mode !== requestedMode) {
     throw new Error('Wrong-mode or unsupported ciphertext');
   }
-  const iv = bytes(sealed.iv);
+  const iv = new Uint8Array(bytes(sealed.iv));
   if (iv.length !== 12) throw new Error('Invalid AEAD nonce');
-  const data = bytes(sealed.ciphertext);
+  const data = new Uint8Array(bytes(sealed.ciphertext));
   if (data.length < 17) throw new Error('Invalid ciphertext');
   const plaintext = await crypto.subtle.decrypt({
     name: 'AES-GCM', iv, additionalData: te(requestedMode), tagLength: 128,
