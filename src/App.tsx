@@ -515,35 +515,17 @@ export default function App() {
   };
 
   const handleToggleComponent = (key: keyof DpcSystemState['componentHealth']) => {
-    setState((prev) => {
-      const current = prev.componentHealth[key];
-      const nextVal =
-        key === 'cloudAi'
-          ? current === 'connected'
-            ? 'offline'
-            : 'connected'
-          : key === 'internet'
-            ? current === 'online'
-              ? 'offline'
-              : 'online'
-            : current === 'running'
-              ? 'stopped'
-              : 'running';
-
-      return {
-        ...prev,
-        componentHealth: {
-          ...prev.componentHealth,
-          [key]: nextVal,
-        },
-        auditLog: appendAuditLog(
-          prev,
-          'RELIABILITY',
-          'COMPONENT_STATE',
-          `${key} -> ${nextVal} (OS-enforced policies unchanged)`
-        ),
-      };
-    });
+    if (key !== 'avatarEngine') {
+      showToast('No connected Android or Windows component can be controlled from this preview');
+      return;
+    }
+    setState(prev => ({
+      ...prev,
+      componentHealth: {
+        ...prev.componentHealth,
+        avatarEngine: prev.componentHealth.avatarEngine === 'running' ? 'stopped' : 'running',
+      },
+    }));
   };
 
   const handleExportBackup = () => {
@@ -552,36 +534,17 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `hecate-s25u-dpc-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `aldar-preview-policy-template-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Exported local JSON policy backup');
+    showToast('Exported preview policy template only; no device settings were backed up');
   };
 
-  const handleImportBackup = (rawJson: string): { ok: boolean; message: string } => {
-    const parsed = parsePolicyBackup(rawJson);
-    if (!parsed.ok) {
-      return { ok: false, message: parsed.error };
-    }
-    const desiredMap = new Map(parsed.policies.map((p) => [p.key, p.desiredEnabled]));
-    setState((prev) => {
-      const updated: DpcSystemState = {
-        ...prev,
-        policies: prev.policies.map((p) =>
-          desiredMap.has(p.key) ? { ...p, desiredEnabled: desiredMap.get(p.key)! } : p
-        ),
-        vpn: parsed.vpn ? { ...prev.vpn, ...parsed.vpn, independentOfAi: true } : prev.vpn,
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'BACKUP_RESTORED',
-          `Restored ${parsed.policies.length} policy setting(s) from local JSON backup`
-        ),
-      };
-      return reconcilePolicies(updated).nextState;
-    });
-    showToast(`Restored ${parsed.policies.length} policy settings`);
-    return { ok: true, message: `Restored and reconciled ${parsed.policies.length} policies.` };
+  const handleImportBackup = (_rawJson: string): { ok: boolean; message: string } => {
+    return {
+      ok: false,
+      message: 'Device policy restoration is disabled until native owner authentication exists.',
+    };
   };
 
   const handleDeprovision = () => {
@@ -610,6 +573,7 @@ export default function App() {
 
   const handleRunScenario = (id: FailureScenarioId) => {
     setState((prev) => runReliabilityScenario(prev, id).nextState);
+    showToast('Browser-only simulation; no phone or Windows security test was run');
   };
 
   const handleRunAllScenarios = () => {
@@ -620,7 +584,7 @@ export default function App() {
       }
       return current;
     });
-    showToast('Executed all 9 reliability failure scenarios');
+    showToast('Ran 9 browser simulations; no native reliability test was run');
   };
 
   const handleLaunchApp = (_packageName: string) => {
