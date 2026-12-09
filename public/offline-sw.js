@@ -19,7 +19,12 @@ self.addEventListener('fetch', event => {
       url.pathname.startsWith('/api') || req.headers.has('authorization')) return;
   const destinations = new Set(['document', 'script', 'style', 'image', 'font', 'manifest']);
   if (!destinations.has(req.destination)) return;
-  if (req.destination === 'document') {
+  const shell = url.pathname === '/' || url.pathname === '/index.html';
+  const publicAsset = /^\/(assets|src\/assets)\//.test(url.pathname) ||
+    url.pathname === '/manifest.webmanifest' || url.pathname === '/aldar-mark.svg';
+  // Future private GET routes, files and user data MUST NOT be cached.
+  if (!shell && !publicAsset) return;
+  if (req.destination === 'document' && shell) {
     event.respondWith(fetch(req).then(response => {
       if (response.ok && response.type === 'basic') {
         const copy = response.clone();
