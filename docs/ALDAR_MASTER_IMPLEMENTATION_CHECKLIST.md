@@ -10,13 +10,26 @@ Checked the accessible `feat/windows-android-sync-foundation` GitHub tree and se
 
 - [x] React/Vite UI, avatar components, a Gemini-facing Express backend, Android DPC/launcher *source scaffolding*, and limited tests exist.
 - [x] Technical requirements are recorded in [the cross-platform plan](./ANDROID_WINDOWS_CROSS_PLATFORM_PLAN.md), [FIDO2 assistant unlock](./FIDO2_ASSISTANT_UNLOCK.md), and [FIDO2 vault](./FIDO2_HARDWARE_PASSWORD_VAULT.md).
-- [ ] Android `MainActivity`: referenced by manifest but not present in source tree.
+- [x] Android `MainActivity` **development placeholder** added with a locked Home screen and recovery path to Home Settings; **functional launcher and FIDO2 unlock are not implemented**.
 - [ ] Gradle wrapper: absent from current tree; Android builds not verified.
-- [ ] VPN: service creates a tunnel interface but currently lacks packet forwarding. **Do not activate an always-on/lockdown VPN.**
-- [ ] Production Windows desktop package: not present in current tree.
+- [x] Unsafe VPN tunnel establishment removed, service disabled in manifest and always-on VPN write method blocked; forwarding remains unimplemented. **Do not activate an always-on/lockdown VPN.**
+- [ ] Production Windows desktop package: not present; a read-only PowerShell security inventory script and capability catalog are now in development.
 - [ ] Actual secure cross-device sync, physical FIDO2 UI/login and password vault: not present as implemented components in the checked tree.
-- [ ] Native Android↔web UI control bridge, durable native approval queue and real-device policy verification: incomplete/untested; the browser simulation is not device enforcement.
+- [ ] Native Android↔web UI control bridge, durable native approval queue and real-device policy verification: incomplete/untested; browser UI now labels itself as preview, not device enforcement.
 - [ ] Production security review, installer/APK signing, automated CI and hardware tests: not established.
+
+## Implementation progress (code branch `feat/aldar-implementation-phase1`)
+
+- [x] Added typed, deny-by-default security capability catalog and unit tests covering Android enterprise/Knox and Windows local/domain Group Policy, enrollment, Defender, firewall and BitLocker.
+- [x] Added frontend **Security Management** catalog displaying actual implementation status, not live management.
+- [x] Added a local, read-only Windows security-inventory PowerShell script with no Group Policy or enrollment writes.
+- [x] Removed unsafe Android VPN establishment; the DPC status view is read-only with drift clearly identified.
+- [x] Added an Android Home activity skeleton that remains locked until real 2FA is implemented, and provides Home-settings recovery.
+- [x] Protected all web `/api` routes with fail-closed 503 until a native hardware/session verifier is built, rather than accepting unauthenticated requests.
+- [x] Reset unverified persisted browser owner/Knox/VPN state and added an explicit preview warning; the browser remains a prototype, not authenticated device control.
+- [x] Added GitHub Actions workflows for web TypeScript/security tests, Android compilation and Windows PowerShell syntax.
+- [ ] **Latest branch CI builds must complete and pass**. Prior web checks passed after dependency correction; prior Android workflow setup had an obsolete SDK package error, corrected in CI but final APK compilation has not been confirmed.
+- [ ] No FIDO2/TOTP login, four-digit PIN verifier, Windows native write agent, live Group Policy changes, Android enrollment management, full desktop launcher, or production signed APK is ready.
 
 ## P0 — Make the existing phone app build and behave truthfully
 
