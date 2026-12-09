@@ -42,41 +42,23 @@ class PolicyEngine(private val context: Context) {
         false
     }
 
-    fun applyUserRestriction(restriction: String, enabled: Boolean): Boolean {
-        if (detectAuthority() != ManagementAuthority.DEVICE_OWNER) return false
-        return try {
-            if (enabled) dpm.addUserRestriction(admin, restriction)
-            else dpm.clearUserRestriction(admin, restriction)
-            EncryptedPolicyStore.appendAuditEntry(context, "OWNER", "UserRestriction $restriction=$enabled")
-            true
-        } catch (_: SecurityException) {
-            false
-        }
-    }
+    /**
+     * All mutable Android policy paths fail closed until the native host
+     * provides a cryptographically verified local OWNER session plus fresh
+     * per-action authorization. No JavaScript, AI response or AIDL proposal
+     * can stand in for this native proof.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun applyUserRestriction(restriction: String, enabled: Boolean): Boolean = false
 
-    fun setCameraDisabled(disabled: Boolean): Boolean {
-        if (detectAuthority() == ManagementAuthority.UNPROVISIONED) return false
-        dpm.setCameraDisabled(admin, disabled)
-        return dpm.getCameraDisabled(admin) == disabled
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun setCameraDisabled(disabled: Boolean): Boolean = false
 
-    fun setScreenCaptureDisabled(disabled: Boolean): Boolean {
-        val auth = detectAuthority()
-        if (auth != ManagementAuthority.DEVICE_OWNER && auth != ManagementAuthority.PROFILE_OWNER) return false
-        dpm.setScreenCaptureDisabled(admin, disabled)
-        return dpm.getScreenCaptureDisabled(admin) == disabled
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun setScreenCaptureDisabled(disabled: Boolean): Boolean = false
 
-    fun setPasswordComplexityHigh(enabled: Boolean): Boolean {
-        if (detectAuthority() == ManagementAuthority.UNPROVISIONED) return false
-        val level = if (enabled) {
-            DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH
-        } else {
-            DevicePolicyManager.PASSWORD_COMPLEXITY_NONE
-        }
-        dpm.requiredPasswordComplexity = level
-        return true
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun setPasswordComplexityHigh(enabled: Boolean): Boolean = false
 
     /**
      * Deliberately disabled until the VPN actually forwards traffic and has
@@ -85,16 +67,8 @@ class PolicyEngine(private val context: Context) {
     @Suppress("UNUSED_PARAMETER")
     fun configureAlwaysOnVpn(vpnPackage: String, lockdown: Boolean): Boolean = false
 
-    fun configureSystemUpdatePolicy(windowed: Boolean): Boolean {
-        if (detectAuthority() != ManagementAuthority.DEVICE_OWNER) return false
-        val policy = if (windowed) {
-            SystemUpdatePolicy.createWindowedInstallPolicy(120, 300) // 02:00–05:00 local
-        } else {
-            SystemUpdatePolicy.createAutomaticInstallPolicy()
-        }
-        dpm.setSystemUpdatePolicy(admin, policy)
-        return true
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun configureSystemUpdatePolicy(windowed: Boolean): Boolean = false
 
     /** Reconciles stored desired policies with Android's actual runtime enforcement state. */
     fun reconcileWithAndroid(): PolicyReconciliationResult {
@@ -142,12 +116,6 @@ class PolicyEngine(private val context: Context) {
         )
     }
 
-    /** Authorized OWNER-only deprovisioning. */
-    fun deprovisionDeviceOwner(): Boolean {
-        if (!dpm.isDeviceOwnerApp(context.packageName)) return false
-        EncryptedPolicyStore.appendAuditEntry(context, "OWNER", "Authorized Device Owner deprovisioning")
-        @Suppress("DEPRECATION")
-        dpm.clearDeviceOwnerApp(context.packageName)
-        return true
-    }
+    /** Deprovision requires real native owner MFA, not simply Device Owner rights. */
+    fun deprovisionDeviceOwner(): Boolean = false
 }
