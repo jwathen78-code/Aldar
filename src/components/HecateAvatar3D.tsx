@@ -310,15 +310,35 @@ function createPedestalShadowTexture(): THREE.CanvasTexture {
 }
 
 function disposeObject3D(root: THREE.Object3D) {
+  const seenGeometries = new Set<THREE.BufferGeometry>();
+  const seenMaterials = new Set<THREE.Material>();
+  const seenTextures = new Set<THREE.Texture>();
+  const textureSlots = [
+    'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap',
+    'emissiveMap', 'alphaMap', 'bumpMap', 'displacementMap',
+    'clearcoatMap', 'clearcoatNormalMap', 'transmissionMap',
+    'sheenColorMap', 'specularColorMap',
+  ];
   root.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) {
-      const m = obj as THREE.Mesh;
-      m.geometry.dispose();
-      if (Array.isArray(m.material)) {
-        m.material.forEach((mat) => mat.dispose());
-      } else {
-        m.material.dispose();
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (!seenGeometries.has(mesh.geometry)) {
+      seenGeometries.add(mesh.geometry);
+      mesh.geometry.dispose();
+    }
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      if (seenMaterials.has(material)) continue;
+      seenMaterials.add(material);
+      const record = material as unknown as Record<string, unknown>;
+      for (const slot of textureSlots) {
+        const texture = record[slot];
+        if (texture instanceof THREE.Texture && !seenTextures.has(texture)) {
+          seenTextures.add(texture);
+          texture.dispose();
+        }
       }
+      material.dispose();
     }
   });
 }
