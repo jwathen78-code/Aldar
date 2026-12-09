@@ -61,6 +61,13 @@ Baseline checked 2026-12-08: `main` and `feat/windows-android-sync-foundation` e
 - Existing chats that took place **outside** Aldar (e.g., inside the Gemini, Claude or ChatGPT apps, GitHub comments) are **not automatically accessible**. Import only through supported APIs/exports and with user consent; never bypass other applications' access controls.
 - Queue outbound requests, uploads and cross-device encrypted sync offline; retry safely on reconnect with conflict detection and a visible queue. Do not replay stale or security-sensitive commands automatically after reconnection. Availability of a local model and local OS permissions determines offline feature parity.
 
+### P0 — Physical FIDO2 security-key password vault
+- Build a dedicated **Password Vault** for Android and Windows that is **inaccessible without an enrolled physical FIDO2 security key**, requiring actual key presence and user verification on unlock. A password, biometric, cloud login or AI voice instruction alone must never unlock it.
+- Use a hardware-bound cryptographic mechanism such as WebAuthn PRF / CTAP2 hmac-secret to wrap the vault's encryption key; **FIDO2 sign-in alone does not encrypt the vault**. Do not offer weaker bypasses on platforms lacking support; explicitly mark vault access unsupported until native hardware-key functionality is verified.
+- Support offline unlock with the physical key, locally encrypted secret storage, optional encrypted cross-device ciphertext sync and **two enrolled physical keys** for recovery. Never transmit plaintext passwords, decrypted vault keys or secrets to Gemini, ChatGPT/OpenAI, Claude, GitHub or other connectors.
+- Sensitive use, export or key enrollment always requires fresh local confirmation and passes the shared default-deny command broker. Deny arbitrary AI tool access, remote opening and sideloaded/plugin requests. Auto-lock promptly and protect against disclosure in logs and AI memory.
+- Implement and verify the complete specification in [FIDO2_HARDWARE_PASSWORD_VAULT.md](./FIDO2_HARDWARE_PASSWORD_VAULT.md) before labeling this vault production-ready. Losing every enrolled physical key makes the encrypted vault irrecoverable; do not add a secret administrator backdoor.
+
 ### P1 — First-class Windows app
 - Package the shared UI as a desktop app (evaluate Tauri versus Electron based on Windows native bridge and 3D rendering compatibility), with Windows 11 x64 and ARM64 as primary targets.
 - Implement a secure Windows native adapter for app launching, microphone/audio, notifications, file picker, startup preferences, update handling and opt-in system status reporting.
@@ -113,3 +120,4 @@ Baseline checked 2026-12-08: `main` and `feat/windows-android-sync-foundation` e
 7. Sideloaded/unsigned or untrusted inputs cannot execute Aldar actions. Every privileged operation requires authenticated, scoped local approval, and unsupported OS-level restrictions are clearly identified.
 8. Gemini, ChatGPT/OpenAI, Claude, GitHub and local-model test adapters all enforce the *same* central command/data-sharing policy; provider outputs cannot escalate privileges, sideload code, or issue unsanctioned commands.
 9. The Integrations screen shows accurate Google, Microsoft and Adobe product connection states and individual permissions, and audited live tests demonstrate each enabled product's advertised API capabilities without bypassing Aldar's security rules.
+10. Password Vault access requires an enrolled **physical FIDO2 key** on Android and Windows, including offline unlock; absence of the key, unregistered keys, malicious AI calls and server-only authentication cannot unlock it. Hardware/API incompatibility must be reported as unsupported rather than bypassed.
