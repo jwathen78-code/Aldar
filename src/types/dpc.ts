@@ -5,7 +5,8 @@ export type DpcSection =
   | 'agent'
   | 'audit'
   | 'reliability'
-  | 'android';
+  | 'android'
+  | 'security';
 
 export type ManagementAuthority =
   | 'device_owner'
@@ -182,7 +183,7 @@ export interface AvatarConfig {
 }
 
 export interface DpcSystemState {
-  deviceModel: 'SM-S938U';
+  deviceModel: string;
   firmwareLabel: string;
   authority: ManagementAuthority;
   knoxSdkAvailable: boolean;

@@ -3,7 +3,6 @@ package com.hecate.dpc.policy
 import android.app.admin.DevicePolicyManager
 import android.app.admin.SystemUpdatePolicy
 import android.content.Context
-import android.os.Build
 import android.os.UserManager
 import com.hecate.dpc.admin.HecateDeviceAdminReceiver
 import com.hecate.dpc.storage.EncryptedPolicyStore
@@ -79,15 +78,12 @@ class PolicyEngine(private val context: Context) {
         return true
     }
 
-    fun configureAlwaysOnVpn(vpnPackage: String, lockdown: Boolean): Boolean {
-        if (detectAuthority() != ManagementAuthority.DEVICE_OWNER) return false
-        return try {
-            dpm.setAlwaysOnVpnPackage(admin, vpnPackage, lockdown)
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
+    /**
+     * Deliberately disabled until the VPN actually forwards traffic and has
+     * passed routing, DNS, recovery and leak tests on supported devices.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun configureAlwaysOnVpn(vpnPackage: String, lockdown: Boolean): Boolean = false
 
     fun configureSystemUpdatePolicy(windowed: Boolean): Boolean {
         if (detectAuthority() != ManagementAuthority.DEVICE_OWNER) return false
@@ -121,14 +117,12 @@ class PolicyEngine(private val context: Context) {
                 val actual = bundle.getBoolean(key, false)
                 if (want != actual) {
                     drift.add(key)
-                    applyUserRestriction(key, want)
+                    // Read-only: report drift but do not mutate OS settings.
                 }
-                if (want) applied++
+                if (actual) applied++
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                dpm.setSecurityLoggingEnabled(admin, desired["security_logging"] == true)
-                dpm.setNetworkLoggingEnabled(admin, desired["network_logging"] == true)
-            }
+            // Logging changes require separate authenticated OWNER approval.
+            // Status reconciliation never silently enables/disables logging.
         } else {
             unsupported.add("device_owner_restrictions_require_provisioning")
         }

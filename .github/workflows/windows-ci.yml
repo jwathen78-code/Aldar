@@ -1,0 +1,29 @@
+name: Windows security agent static checks
+on:
+  push:
+    branches:
+      - feat/aldar-implementation-phase1
+  pull_request:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-ci.yml'
+permissions:
+  contents: read
+jobs:
+  windows-syntax:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse read-only Windows inventory script
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          $file = Join-Path $pwd 'windows/scripts/Get-AldarSecurityInventory.ps1'
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            $file, [ref]$tokens, [ref]$parseErrors)
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host 'PowerShell parser: no syntax errors'

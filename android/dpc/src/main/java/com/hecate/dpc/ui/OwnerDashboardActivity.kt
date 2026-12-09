@@ -49,19 +49,19 @@ class OwnerDashboardActivity : ComponentActivity() {
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "SM-S938U · Authority: ${status.authority} · Knox: ${status.knoxAvailable}",
+                    text = "Authority: ${status.authority} · Knox SDK: ${status.knoxAvailable}",
                     color = Color(0xFF949BA8),
                     fontSize = 13.sp
                 )
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "Applied restrictions: ${status.appliedCount} · Drift repaired: ${status.driftKeys.size}",
+                    text = "Observed restrictions: ${status.appliedCount} · Drift reported: ${status.driftKeys.size}",
                     color = Color(0xFFD4A359),
                     fontSize = 14.sp
                 )
                 Spacer(Modifier.height(20.dp))
                 Button(onClick = { status = engine.reconcileWithAndroid() }) {
-                    Text("Reconcile with Android")
+                    Text("Refresh verified status (read-only)")
                 }
             }
         }

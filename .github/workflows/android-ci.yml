@@ -1,0 +1,44 @@
+name: Aldar Android development builds
+on:
+  push:
+    branches:
+      - feat/aldar-implementation-phase1
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-ci.yml'
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      # Ubuntu GitHub-hosted runners already include the Android SDK.
+      # Avoid the legacy setup-android default "tools" package, which no longer exists.
+      - name: Install Android SDK platform
+        shell: bash
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+          fi
+          test -n "$SDKMANAGER" || { echo "Android SDK command-line tools not found"; exit 1; }
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Compile launcher, DPC and tests
+        working-directory: android
+        run: gradle --no-daemon :launcher:assembleDebug :dpc:assembleDebug :dpc:testDebugUnitTest
+      - name: Upload debug APK artifacts
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: aldar-debug-apks
+          path: android/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
