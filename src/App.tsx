@@ -1296,7 +1296,7 @@ export default function App() {
                     },
                     ...prev.memory,
                   ],
-                  auditLog: appendAuditLog(prev, 'OWNER', 'MEMORY_ADDED', text),
+                  auditLog: appendAuditLog(prev, 'OWNER', 'MEMORY_ADDED', `Preview ${activeMode} memory item added (content redacted)`),
                 }))
               }
               onToggleMemory={(id, approved) =>
