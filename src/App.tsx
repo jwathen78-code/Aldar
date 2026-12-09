@@ -18,6 +18,7 @@ import { ReliabilityView } from './components/ReliabilityView';
 import { SecurityManagementView } from './components/SecurityManagementView';
 import { validateGlbFile } from './rendering/avatarModelValidation';
 import { PREVIEW_UI_STORAGE_KEY, parseVisualPreferences, serializeVisualPreferences } from './security/previewPrefs';
+import type { AldarMode } from './domain/workspaces';
 import { VpnDnsView } from './components/VpnDnsView';
 import {
   AVATAR_URL,
@@ -102,6 +103,14 @@ export default function App() {
   const [section, setSection] = useState<DpcSection>('dashboard');
   const [state, setState] = useState<DpcSystemState>(loadInitialState);
   const [messages, setMessages] = useState<AgentMessage[]>(INITIAL_MESSAGES);
+  const [activeMode, setActiveMode] = useState<AldarMode>('personal');
+  // Volatile preview partitions. Production must use authenticated encrypted storage.
+  const modeSnapshots = useRef<Record<AldarMode, {
+    memory: DpcSystemState['memory']; messages: AgentMessage[];
+  }>>({
+    personal: { memory: [], messages: INITIAL_MESSAGES },
+    work: { memory: [], messages: INITIAL_MESSAGES },
+  });
   const [avatarState, setAvatarState] = useState<AvatarState>('idle');
   const [isSending, setIsSending] = useState(false);
   const [isSynthesizingVoice, setIsSynthesizingVoice] = useState(false);
@@ -167,6 +176,29 @@ export default function App() {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
   }, []);
+
+  const handleSwitchMode = (next: AldarMode) => {
+    if (next === activeMode) return;
+    if (isSending || isSynthesizingVoice) {
+      showToast('Finish the active operation before switching modes');
+      return;
+    }
+    // No cross-mode transcript or memory is copied. Only visually distinct
+    // independent in-memory partitions are available in this development preview.
+    modeSnapshots.current[activeMode] = { memory: [...state.memory], messages: [...messages] };
+    const nextSnapshot = modeSnapshots.current[next];
+    handleStopSpeakingOnModeSwitch();
+    setState(prev => ({ ...prev, memory: [...nextSnapshot.memory] }));
+    setMessages([...nextSnapshot.messages]);
+    setActiveMode(next);
+  };
+
+  const handleStopSpeakingOnModeSwitch = () => {
+    window.cancelAnimationFrame(audioMeterRafRef.current);
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setAvatarState('idle');
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -818,6 +850,7 @@ export default function App() {
     setAvatarState('thinking');
 
     const deviceSnapshot = {
+      activeMode,
       deviceModel: state.deviceModel,
       authority: state.authority,
       knoxLicenseActive: state.knoxLicenseActive,
@@ -1047,10 +1080,24 @@ export default function App() {
             HECATE
           </span>
           <span className="hidden font-mono text-[11px] text-[#647082] sm:inline">
-            SM-S938U · Local DPC
+            Cross-platform development preview
           </span>
         </div>
 
+        <div className="flex items-center gap-2">
+          <div role="group" aria-label="Active Aldar mode"
+            className="flex rounded-lg border border-white/15 bg-black/30 p-0.5">
+            {(['personal', 'work'] as const).map(mode => (
+              <button key={mode} type="button"
+                disabled={isSending || isSynthesizingVoice}
+                aria-pressed={activeMode === mode}
+                onClick={() => handleSwitchMode(mode)}
+                className={`rounded-md px-2 py-1 text-[11px] capitalize disabled:opacity-40 ${activeMode === mode
+                  ? 'bg-[#D4A359]/20 text-[#EFD4A7]' : 'text-[#94A3B8]'}`}>
+                {mode}
+              </button>
+            ))}
+          </div>
         {/* Single primary CTA in header */}
         {pendingCount > 0 ? (
           <button
@@ -1070,6 +1117,7 @@ export default function App() {
             Backup JSON
           </button>
         )}
+        </div>
       </header>
 
       <div className="mx-auto flex max-w-[1440px]">
