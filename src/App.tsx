@@ -17,6 +17,7 @@ import { PoliciesView } from './components/PoliciesView';
 import { ReliabilityView } from './components/ReliabilityView';
 import { SecurityManagementView } from './components/SecurityManagementView';
 import { validateGlbFile } from './rendering/avatarModelValidation';
+import { PREVIEW_UI_STORAGE_KEY, parseVisualPreferences, serializeVisualPreferences } from './security/previewPrefs';
 import { VpnDnsView } from './components/VpnDnsView';
 import {
   AVATAR_URL,
@@ -39,7 +40,6 @@ import type {
 } from './types/dpc';
 import { resolveAvatarContext } from './utils/avatarContextEngine';
 import {
-  DPC_STORAGE_KEY,
   appendAuditLog,
   formatTimestamp,
   parsePolicyBackup,
@@ -78,70 +78,24 @@ const INITIAL_MESSAGES: AgentMessage[] = [
 ];
 
 function loadInitialState(): DpcSystemState {
-  if (typeof window === 'undefined') return structuredClone(INITIAL_DPC_STATE);
+  // Never restore unencrypted conversations, memories, approvals, or fabricated
+  // Android security status from legacy browser localStorage.
+  const initial = structuredClone(INITIAL_DPC_STATE);
+  if (typeof window === 'undefined') return initial;
   try {
-    const raw = window.localStorage.getItem(DPC_STORAGE_KEY);
-    if (!raw) return structuredClone(INITIAL_DPC_STATE);
-    const parsed = JSON.parse(raw) as Partial<DpcSystemState>;
-    if (!parsed || !Array.isArray(parsed.policies)) {
-      return structuredClone(INITIAL_DPC_STATE);
+    const safe = parseVisualPreferences(
+      window.localStorage.getItem(PREVIEW_UI_STORAGE_KEY)
+    );
+    if (safe) {
+      initial.avatarAccent = safe.avatarAccent;
+      initial.avatarModel = ['3d_relief', '3d_full', '3d_bust'].includes(safe.avatarModel)
+        ? safe.avatarModel : '3d_relief';
+      initial.avatarConfig.renderQuality = safe.renderQuality;
     }
-    const validModels: DpcSystemState['avatarModel'][] = [
-      '3d_relief',
-      '3d_full',
-      '3d_bust',
-      'portrait_bust',
-      'custom_video',
-    ];
-    const migratedModel = validModels.includes(parsed.avatarModel as DpcSystemState['avatarModel'])
-      ? (parsed.avatarModel as DpcSystemState['avatarModel'])
-      : '3d_relief';
-
-    const savedAvatar = parsed.avatarConfig;
-    const isOldDefaultVoice =
-      savedAvatar?.voiceName === 'Charon' &&
-      typeof savedAvatar?.voiceStyle === 'string' &&
-      savedAvatar.voiceStyle.startsWith('Warm, resonant southern British English male');
-
-    return {
-      ...structuredClone(INITIAL_DPC_STATE),
-      ...parsed,
-      // Browser storage is user-controlled demo state, not OS verification.
-      deviceModel: INITIAL_DPC_STATE.deviceModel,
-      firmwareLabel: INITIAL_DPC_STATE.firmwareLabel,
-      authority: 'unprovisioned',
-      knoxSdkAvailable: false,
-      knoxLicenseActive: false,
-      directBootReady: false,
-      userUnlocked: false,
-      lastReconciledAt: 'Never',
-      lastBootEvent: 'NOT_VERIFIED',
-      policies: parsed.policies.map(policy => ({ ...policy, actualEnabled: false })),
-      certificates: [],
-      installedApps: [],
-      auditLog: [],
-      avatarModel: migratedModel,
-      avatarConfig: {
-        ...structuredClone(INITIAL_AVATAR_CONFIG),
-        ...(savedAvatar ?? {}),
-        ...(isOldDefaultVoice
-          ? {
-              voiceName: INITIAL_AVATAR_CONFIG.voiceName,
-              voiceStyle: INITIAL_AVATAR_CONFIG.voiceStyle,
-              voiceRate: INITIAL_AVATAR_CONFIG.voiceRate,
-            }
-          : {}),
-        // Object URLs do not survive reloads; clear stale custom filenames gracefully
-        customModelName: null,
-        customModelKind: null,
-        customVoiceSampleName: null,
-      },
-      vpn: structuredClone(INITIAL_DPC_STATE.vpn),
-      componentHealth: structuredClone(INITIAL_DPC_STATE.componentHealth),
-    };
   } catch {
-    return structuredClone(INITIAL_DPC_STATE);
+    // Local preferences are optional; no plaintext private data is loaded.
   }
+  return initial;
 }
 
 export default function App() {
@@ -175,11 +129,17 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(DPC_STORAGE_KEY, JSON.stringify(state));
+      // Explicit allowlist: previews may retain non-sensitive visuals only.
+      // Sensitive memory requires an unlocked, encrypted mode-specific store.
+      window.localStorage.setItem(PREVIEW_UI_STORAGE_KEY, serializeVisualPreferences({
+        renderQuality: state.avatarConfig.renderQuality || 'auto',
+        avatarModel: state.avatarModel,
+        avatarAccent: state.avatarAccent,
+      }));
     } catch {
-      // Ignore quota errors in restricted browsing modes
+      // Restricted storage cannot be used as a security credential.
     }
-  }, [state]);
+  }, [state.avatarConfig.renderQuality, state.avatarModel, state.avatarAccent]);
 
   useEffect(() => {
     const activeUrls = urlsRef.current;
@@ -1073,7 +1033,7 @@ export default function App() {
   return (
     <div className="hecate-ambient-shell min-h-screen text-[#EEF1F6]">
       <div role="status" className="border-b border-amber-500/30 bg-amber-950/40 px-4 py-2 text-center text-xs text-amber-200">
-        Development preview only — no verified FIDO2/TOTP session, connected DPC, Windows security agent or working VPN. Device actions are not enforced.
+        Development preview only — no verified FIDO2/TOTP session, connected DPC, Windows security agent or working VPN. Device actions are not enforced. Browser chat and memory are volatile until secure offline storage is integrated.
       </div>
       {/* Sticky Top Header (h-12 = 48px) */}
       <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-white/[0.08] bg-[#07090C]/90 px-4 backdrop-blur-md lg:px-6">
