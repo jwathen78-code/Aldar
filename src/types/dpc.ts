@@ -5,7 +5,8 @@ export type DpcSection =
   | 'agent'
   | 'audit'
   | 'reliability'
-  | 'android';
+  | 'android'
+  | 'security';
 
 export type ManagementAuthority =
   | 'device_owner'
