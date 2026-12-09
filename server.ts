@@ -174,6 +174,17 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
+  // SECURITY: No trusted device-local, two-factor session verifier exists yet.
+  // Refuse ALL API requests rather than expose AI/TTS, device snapshots or
+  // source listings to unauthenticated network clients. Remove this guard
+  // only after implementing and testing native session attestation and
+  // least-privilege authorization on each endpoint.
+  app.use('/api', (_req, res) => {
+    res.status(503).json({
+      error: 'Aldar secure local authentication and API authorization are not implemented. API access is disabled.'
+    });
+  });
+
   app.get('/api/android-files', (_req, res) => {
     try {
       const files = collectAndroidFiles(ANDROID_ROOT, ANDROID_ROOT);
@@ -283,8 +294,8 @@ async function startServer() {
                     response: {
                       status:
                         fc.name === 'launch_installed_app'
-                          ? 'launched'
-                          : 'queued_for_owner_approval',
+                          ? 'not_executed'
+                          : 'proposal_only_not_submitted',
                       args: fc.args,
                     },
                   },
@@ -303,8 +314,9 @@ async function startServer() {
       res.json({
         reply:
           replyText ||
-          `Submitted ${functionCalls.length} request${functionCalls.length === 1 ? '' : 's'} to the local DPC bridge.`,
-        actions: functionCalls,
+          `Generated ${functionCalls.length} proposal(s); no device action was executed.`,
+        actions: [], // No verified Android or Windows execution results.
+        proposals: functionCalls,
       });
     } catch (err) {
       const message =
