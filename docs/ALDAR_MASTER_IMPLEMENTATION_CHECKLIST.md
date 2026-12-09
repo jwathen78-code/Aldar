@@ -1,0 +1,137 @@
+# Aldar — master implementation checklist
+
+**Updated:** 2026-12-08  
+**Target:** Samsung Galaxy S25 Ultra and other supported Android phones; Windows 11 desktop; consistent AI avatar and private, offline-capable data sync.  
+**Status:** Backlog / acceptance criteria. **No unchecked item should be represented as completed or production-tested.**
+
+## Current verified repository baseline
+
+Checked the accessible `feat/windows-android-sync-foundation` GitHub tree and selected source files on 2026-12-08; this was a **static source inspection**, not a successful build or runtime audit.
+
+- [x] React/Vite UI, avatar components, a Gemini-facing Express backend, Android DPC/launcher *source scaffolding*, and limited tests exist.
+- [x] Technical requirements are recorded in [the cross-platform plan](./ANDROID_WINDOWS_CROSS_PLATFORM_PLAN.md), [FIDO2 assistant unlock](./FIDO2_ASSISTANT_UNLOCK.md), and [FIDO2 vault](./FIDO2_HARDWARE_PASSWORD_VAULT.md).
+- [ ] Android `MainActivity`: referenced by manifest but not present in source tree.
+- [ ] Gradle wrapper: absent from current tree; Android builds not verified.
+- [ ] VPN: service creates a tunnel interface but currently lacks packet forwarding. **Do not activate an always-on/lockdown VPN.**
+- [ ] Production Windows desktop package: not present in current tree.
+- [ ] Actual secure cross-device sync, physical FIDO2 UI/login and password vault: not present as implemented components in the checked tree.
+- [ ] Native Android↔web UI control bridge, durable native approval queue and real-device policy verification: incomplete/untested; the browser simulation is not device enforcement.
+- [ ] Production security review, installer/APK signing, automated CI and hardware tests: not established.
+
+## P0 — Make the existing phone app build and behave truthfully
+
+- [ ] Implement Android launcher `MainActivity`, real HOME selection, lifecycle, robust rendering and accessibility.
+- [ ] Bridge the shared 3D/avatar/assistant interface to Android native APIs or port supported views with functional parity.
+- [ ] Discover and launch allowed installed apps using correct Android permissions, intents and package visibility restrictions.
+- [ ] Remove hardcoded device-identity and simulated policy/VPN/owner status; show live verified status, permission denials and unsupported states.
+- [ ] Add verified Gradle wrapper, pinned supported Android/Kotlin/JDK versions, reproducible builds and installable debug APK.
+- [ ] Make DPC a separately protected app/service. Persist proposed policies and required owner approvals; require biometric/credential consent where actually supported.
+- [ ] Implement policy reads, application and post-operation verification only through authorized Android Enterprise/Knox APIs. Document provisioning/licensing/firmware limits.
+- [ ] Do not enforce VPN/lockdown until traffic forwarding, DNS routing, leak tests, connectivity, rollback and recovery pass.
+
+## P0 — Universal security boundary and local-only control
+
+- [ ] Build one central, default-deny, typed **command broker** for all native actions and provider tool calls. No arbitrary shell, PowerShell, ADB, script execution, remote code loader or unvetted plugin installation.
+- [ ] **Only the current locally authenticated Aldar control session can originate actionable commands**. Require FIDO2-unlocked, device/user/mode/process-bound short-lived tokens, fresh nonces and replay prevention.
+- [ ] Block unsolicited commands from secondary Aldar instances, other AI conversations/apps, remote devices, webhooks, deep links, sideloaded apps, cloned clients, untrusted documents and background processes.
+- [ ] Accept solicited Gemini/ChatGPT/OpenAI/Claude/GitHub responses as **data** only when correlated with an active local request; responses can be shown and logged but cannot initiate actions or approve themselves.
+- [ ] Do **not** reject otherwise valid solicited responses merely because an external AI calls its own chat temporary/hidden. Aldar cannot reliably read all third-party chat-mode settings.
+- [ ] Permit encrypted history/settings sync from other Aldar devices, but no executable commands over sync. A target device needs its **own local authorization**.
+- [ ] Authenticate Android signature IPC, exported components/intents and Windows native IPC; protect backend endpoints, secrets, sessions, rate limits and uploads.
+- [ ] Enforce the same tool policy for every provider, imported data and local model; treat prompts and connector responses as untrusted. Audit security events without storing secrets.
+- [ ] Implement per-action user confirmation for sensitive writes, filesystem edits, application installs/settings changes, repository mutations and policy controls. Prevent credential, transcript and cross-mode data leakage.
+- [ ] Verify signed updates and supply chain; sandbox/validate downloaded 3D files and other assets; eliminate insecure demo credentials and misleading fake-success messages.
+
+## P0 — Physical FIDO2 unlock and dedicated password vault
+
+- [ ] Aldar starts locked and requires an **enrolled physical FIDO2 security key on every new use/return after locking** on Android and Windows. Voice, password alone, mobile biometric alone, cloud logins, background agents and software passkeys do not substitute.
+- [ ] Verify fresh hardware-key challenge, presence and user verification using supported platform APIs, locally and **offline** where hardware/OS supports; fail closed rather than silently downgrade.
+- [ ] Disable speech handling, private memory access and provider/native actions while Aldar is locked; revoke active control capability when leaving/locking.
+- [ ] Create an independently encrypted **Password Vault** that requires a **second, fresh hardware-key interaction** even if Aldar itself is unlocked.
+- [ ] Use vetted encryption, random vault DEK and hardware-backed FIDO2 PRF/hmac-secret key wrapping where supported. An ordinary FIDO2 login alone is **not** vault encryption.
+- [ ] Store no plaintext vault entries or unwrapped keys in sync/cloud; use device keystore, encrypted storage, least-privilege autofill and redacted logs.
+- [ ] Enroll backup physical key(s), handle revocation and documented irrecoverability when all keys are lost; do not create password-only recovery backdoors.
+- [ ] Test real USB/NFC key support on S25 Ultra and Windows; never claim unsupported APIs provide hardware-key-only offline protection.
+- [ ] Leave Android emergency calling, OS unlock/recovery and Windows logon outside Aldar's app-level lock. Full OS lockout cannot be promised from a standard launcher.
+
+## P1 — Fully functional Windows and shared application
+
+- [ ] Split portable avatar, UI, conversation/memory schemas, API adapters and capability interfaces into versioned shared modules.
+- [ ] Ship a native Windows 11 desktop shell (choose Tauri/Electron after testing GPU, audio and security integration), installer and signed updater for supported x64/ARM64 targets.
+- [ ] Implement allowlisted Windows native actions, desktop notifications, file picker, local app launch, audio/microphone and user-controlled tray/startup behavior.
+- [ ] Provide matching Android and Windows avatar appearance, conversations, navigation, project Spaces, AI capabilities and error reporting while respecting platform differences.
+- [ ] Make Windows usable without phone connectivity; make Android usable without desktop connectivity.
+
+## P1 — Offline-first operation, local AI and multi-provider memory
+
+- [ ] Store locally encrypted conversations, assistant memory, preferences, Space/project data and asset metadata with migrations and secure search indexes.
+- [ ] Add an optional, compatible local language model on each device for chat and basic assistant functions while offline; document reduced capabilities against cloud models and hardware resource needs.
+- [ ] Offer offline STT/TTS with downloaded speech assets where supported; maintain typed input fallback and local avatar animations.
+- [ ] Persist every conversation **conducted through Aldar** across Gemini, ChatGPT/OpenAI, Claude, GitHub tools and local AI in canonical, provider-attributed history; guarantee no silent or temporary Aldar chats.
+- [ ] Add user-reviewed memory extraction, searchable history, summaries, retention/deletion controls and consent before sharing context to a different provider.
+- [ ] Treat preexisting external chats as importable only through legitimate provider APIs/user exports. Never claim access to chats hidden inside unrelated third-party apps.
+- [ ] Queue safe offline edits and encrypted sync; do not auto-execute privileged commands when the connection returns.
+
+## P1 — Personal and Work modes with hard data separation
+
+- [ ] Add prominent **Personal / Work** mode controls and active-mode indicators in conversation, voice, search, Spaces and integrations.
+- [ ] Give each mode independent encrypted messages, long-term memory, summaries, search/embeddings, Spaces, tasks, attachments and provider credentials.
+- [ ] Enforce data isolation in storage, prompts, tool calls, imports, sync and background jobs—not just in the UI.
+- [ ] Reset transient context on mode switch. Disable cross-mode reading by default and require deliberate, previewed, audited local consent for any transfer.
+- [ ] Honor enterprise account/tenant controls where applicable without letting Work enterprise restrictions invisibly leak into Personal data or vice versa.
+
+## P1 — Spaces/projects and automatic history organization
+
+- [ ] Implement Spaces sidebar on Windows and equivalent drawer on Android; All, Unsorted, Recent, Pinned, Archived and custom Spaces with optional projects.
+- [ ] Support project-scoped instructions, files, notes, decisions, summaries and memory; require reviewed context before sending it to external providers.
+- [ ] Provide full-text search, filters (provider/date/topic/space), pin/archive/recover, tags, merge/split, bulk move and cross-project references without duplicate private transcripts.
+- [ ] Add opt-in automatic topic clustering/filing and a review queue for uncertain suggestions; preserve source/provenance. Allow local inference offline.
+- [ ] Keep Personal and Work Spaces strictly separate and encrypted; support conflict-safe cross-device sync of organizing edits.
+
+## P1 — Secure encrypted Android↔Windows sync
+
+- [ ] Implement account registration, locally authorized per-device identity, revocable sessions, key-management/recovery and minimal data-access scopes.
+- [ ] Use server-stored **ciphertext only** for sensitive data with authenticated transport, record/attachment encryption and versioned schemas/migrations.
+- [ ] Sync opted-in conversations, approved memories, Spaces, avatar settings/assets, preferences and files **both directions**, while preserving source mode/device and explicit consent.
+- [ ] Store Android and Windows device policies, app inventory, current status, OS permissions and credentials **locally**; sync sanitized remote status only when authorized and visibly labeled.
+- [ ] Add immutable identifiers, per-record revisions, tombstones, merge/conflict UI, idempotency, encrypted offline queues, incremental cursors and restart-safe retries.
+- [ ] Verify no other device can turn a synced record into a local action or silently unlock Aldar or its vault.
+
+## P1 — Provider and product integrations
+
+- [ ] Create a Connectors screen with per-product Connect/Disconnect, supported scopes, granted read/write privileges, consent details, errors and revocation.
+- [ ] Implement verified official **Google** service adapters in phases: Gmail, Drive, Calendar, Docs, Sheets, Slides, Contacts/People, Tasks, Chat and other eligible Workspace/Cloud features.
+- [ ] Implement verified official **Microsoft** adapters in phases: Graph/Microsoft 365 Outlook, OneDrive, SharePoint, Teams, Word, Excel, PowerPoint, To Do, OneNote and eligible Azure/Power BI/Dynamics services.
+- [ ] Implement verified official **Adobe** adapters in phases: Acrobat/PDF Services, Acrobat Sign, approved Creative Cloud/Photoshop/Firefly/Experience services as their public/licensed APIs allow.
+- [ ] Add AI model/provider adapters for Gemini, ChatGPT/OpenAI, Claude and supported others without pretending one provider can access another's native chat history.
+- [ ] Use secure OAuth/OIDC and scoped token storage, honor admin/tenant and API entitlement restrictions, minimize shared context and avoid granting privileged device control to any connector.
+- [ ] Keep connector results **data-only** in the current local Aldar session, never external-originated executable commands. Verify current API availability and permissions per product before marking supported.
+
+## P1 — Avatar and voice quality
+
+- [ ] Optimize existing Three.js/custom GLB avatar animations for Android thermals, battery and Windows GPU compatibility with fallback rendering.
+- [ ] Persist approved avatar custom models, animation clips, textures, settings and voice packs using encrypted/validated asset storage; reconcile across devices.
+- [ ] Implement continuous state-driven expression, speech-to-lips/face sync, wake/listen/think/speak states and explicit microphone consent.
+- [ ] Offer appearance/customization controls, accessible touch/keyboard interface and optional wallpaper/lock-screen integrations only within supported OS limits.
+
+## P2 — Operational hardening and release
+
+- [ ] Complete unit/integration tests and security-negative tests for FIDO2, vault, local-only command origin, cloned/replayed sessions, provider prompt injection, mode/Space leakage, consent, offline behavior and sync conflicts.
+- [ ] Run physical-device testing on Galaxy S25 Ultra and at least one non-Samsung Android model; validate Android permissions, app lifecycle, VPN safeguards and FIDO2 transport support.
+- [ ] Test Windows 11 x64/ARM64 environments, native bridge behavior, device unlock, storage, signing and 3D/audio fallback.
+- [ ] Build signed Android APKs and Windows installers through reproducible CI; verify update rollback and recovery paths.
+- [ ] Perform dependency scanning, secret scanning, threat modeling, independent cryptographic/security review, migration/backup tests and accessibility checks.
+- [ ] Maintain a release matrix of **actually tested** capabilities. Expose unsupported Knox, FIDO2, enterprise, offline and provider API features honestly in the UI.
+
+## Acceptance milestones (do not mark complete without evidence)
+
+1. **Bootable Android:** installed APK selects as Home; live app launcher works and does not break phone connectivity.
+2. **Windows parity:** signed installer runs with functioning avatar and equivalent secure features.
+3. **Local security:** every Aldar session needs physical key; locally originated user commands work; cloned/remote/other-AI-instance commands fail; connected model *replies* remain usable as non-executable data.
+4. **Vault:** physical FIDO2 key is necessary for a separate fresh vault unlock, including offline on tested hardware; no bypass or cloud plaintext.
+5. **Continuity:** offline model/voice where supported; searchable persistent conversation records; encrypted Android/Windows sync converges without data loss.
+6. **Organization:** separate Personal/Work memory, visible non-temporary chats, project Spaces, reviewed auto filing and verified non-leakage.
+7. **Connectors:** tested Google/Microsoft/Adobe and AI integrations show only genuinely supported operations, with no command or data-access escalation.
+8. **Release:** CI, physical tests and independent security assessment pass; risks and unsupported cases are documented.
+
+**Planning references:** [cross-platform design](./ANDROID_WINDOWS_CROSS_PLATFORM_PLAN.md) · [Aldar FIDO2 unlock](./FIDO2_ASSISTANT_UNLOCK.md) · [hardware-key vault](./FIDO2_HARDWARE_PASSWORD_VAULT.md).
