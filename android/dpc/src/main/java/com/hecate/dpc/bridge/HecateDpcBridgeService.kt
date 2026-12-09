@@ -4,26 +4,43 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import com.hecate.bridge.IHecateDpcBridge
+import com.hecate.dpc.policy.ManagementAuthority
 import com.hecate.dpc.policy.PolicyEngine
 import com.hecate.dpc.storage.EncryptedPolicyStore
+import org.json.JSONObject
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Signature-protected IPC bridge exposed by :dpc to :launcher.
- * Strictly read-only status + proposal submission; AI agents can NEVER
- * invoke DevicePolicyManager write methods directly.
+ * Signature-restricted status/proposal-only DPC bridge.
+ * This does not accept privileged commands, approve proposals or apply policy.
+ * Full local MFA/session binding is still an explicit release blocker.
  */
 class HecateDpcBridgeService : Service() {
+    private val permissionName = "com.hecate.dpc.permission.PROPOSE_POLICY"
 
-    private val proposals = ConcurrentHashMap<String, String>()
+    private fun verifyCaller() {
+        enforceCallingPermission(
+            permissionName,
+            "Caller must be a signature-trusted Aldar native process"
+        )
+    }
 
     private val binder = object : IHecateDpcBridge.Stub() {
         override fun getSanitizedStatusJson(): String {
+            verifyCaller()
             val engine = PolicyEngine(applicationContext)
-            val auth = engine.detectAuthority().name
-            val knox = engine.isKnoxSdkAvailable()
-            return """{"authority":"$auth","knoxAvailable":$knox,"ownerOnly":true}"""
+            val authority = engine.detectAuthority()
+            return JSONObject()
+                .put("authority", authority.name)
+                .put("isDeviceOwner", authority == ManagementAuthority.DEVICE_OWNER)
+                .put("isProfileOwner", authority == ManagementAuthority.PROFILE_OWNER)
+                .put("knoxSdkClassDetected", engine.isKnoxSdkAvailable())
+                .put("knoxLicenseVerified", false)
+                .put("policyWritesFromLauncherAllowed", false)
+                .put("nativeMfaSessionAvailable", false)
+                .put("proposalApprovalImplemented", false)
+                .put("vpnAvailable", false)
+                .toString()
         }
 
         override fun submitPolicyProposal(
@@ -32,18 +49,34 @@ class HecateDpcBridgeService : Service() {
             proposedValue: String,
             rationale: String,
         ): String {
-            val id = "prop-${UUID.randomUUID().toString().take(8)}"
-            proposals[id] = "PENDING"
-            EncryptedPolicyStore.appendAuditEntry(
-                applicationContext,
-                "AI_PROPOSAL:$providerId",
-                "Queued $id -> $policyKey=$proposedValue ($rationale)"
+            verifyCaller()
+            val validated = PolicyProposalRules.parse(
+                providerId, policyKey, proposedValue, rationale
             )
-            return id
+            val proposalId = "prop-${UUID.randomUUID()}"
+            val saved = EncryptedPolicyStore.recordPendingProposal(
+                applicationContext, proposalId, validated.provider,
+                validated.key, validated.value, validated.rationale
+            )
+            if (!saved) {
+                throw SecurityException(
+                    "Owner credential store locked, unavailable or proposal queue full"
+                )
+            }
+            // Intentionally record metadata only, not external transcript text.
+            EncryptedPolicyStore.appendAuditEntry(
+                applicationContext, "LAUNCHER_PROPOSAL",
+                "Pending ${proposalId} policy=${validated.key}"
+            )
+            return proposalId
         }
 
-        override fun getProposalStatus(proposalId: String): String =
-            proposals[proposalId] ?: "UNKNOWN"
+        override fun getProposalStatus(proposalId: String): String {
+            verifyCaller()
+            return EncryptedPolicyStore.getPendingProposalStatus(
+                applicationContext, proposalId
+            )
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
