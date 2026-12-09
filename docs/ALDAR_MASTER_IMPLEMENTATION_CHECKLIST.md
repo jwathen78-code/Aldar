@@ -43,6 +43,7 @@ These are **code-level foundations**, not integrated production functionality:
 - [x] Configurable Auto/Battery/Balanced/High/Ultra avatar render profiles; GLB header/resource validation and polygon budgets; audio-reactive facial jaw shapes and animated rig clip selection/crossfade.
 - [x] Defined a 3D visual quality acceptance standard in [AVATAR_3D_FIDELITY.md](./AVATAR_3D_FIDELITY.md). A photoreal rigged production asset and real GPU tests remain outstanding.
 - [x] Added installable web app metadata, a static-only service worker and ciphertext-only offline cache foundations; never cache private API traffic, and never call this a fully functioning offline AI yet.
+- [x] Added a sandboxed **Windows desktop preview** source with single-instance lock, local-asset protocol, no native bridge, blocked remote navigation, disabled unapproved renderer permissions and restrictive CSP. Development-only source, **not** a validated signed desktop installer.
 - [ ] Production Windows installer, signed APK, validated login, physical FIDO2 vault, on-device inference, real API integrations, encrypted device sync transport and enterprise policy control still need substantial implementation.
 - [ ] CI checks on the **latest Phase 2 commit** must be green before moving code to a release candidate; later Android/Windows physical acceptance is separate.
 
