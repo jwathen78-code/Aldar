@@ -2,12 +2,14 @@ import { useEffect, useRef, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { AVATAR_URL } from '../data/dpcPresets';
+import { captureAvatarGpuEnvironment, resolveAvatarGraphicsQuality, type AvatarQualityPreset } from '../rendering/avatarQuality';
 import type { AvatarState } from '../types/dpc';
 import type { ResolvedAvatarContext } from '../utils/avatarContextEngine';
 
 interface AlderDepthStage3DProps {
   state: AvatarState;
   context: ResolvedAvatarContext;
+  renderQuality?: AvatarQualityPreset;
   accentHex?: string;
   paused?: boolean;
   customImageUrl?: string | null;
@@ -120,6 +122,7 @@ function sampleAlderDepth(u: number, v: number, isCustomImage: boolean): number 
 export function AlderDepthStage3D({
   state,
   context,
+  renderQuality = 'auto',
   accentHex = '#34D399',
   paused = false,
   customImageUrl = null,
@@ -132,12 +135,14 @@ export function AlderDepthStage3D({
   const contextRef = useRef(context);
   const accentRef = useRef(accentHex);
   const pausedRef = useRef(paused);
+  const qualityRef = useRef<AvatarQualityPreset>(renderQuality);
   const resetRef = useRef(resetSignal);
 
   stateRef.current = state;
   contextRef.current = context;
   accentRef.current = accentHex;
   pausedRef.current = paused;
+  qualityRef.current = renderQuality;
 
   const isCustom = Boolean(customImageUrl);
   const imageSrc = customImageUrl || AVATAR_URL;
@@ -153,13 +158,16 @@ export function AlderDepthStage3D({
     const isSw = detectSoftwareWebGL();
     const width = Math.max(240, container.clientWidth);
     const height = Math.max(240, container.clientHeight);
+    let graphics = resolveAvatarGraphicsQuality(qualityRef.current,
+      captureAvatarGpuEnvironment(width, height, isSw));
+    let activePreset = qualityRef.current;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSw,
+      antialias: graphics.antialias,
       alpha: false,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSw ? 1.25 : 2));
+    renderer.setPixelRatio(graphics.pixelRatio);
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -384,6 +392,9 @@ export function AlderDepthStage3D({
       const h = Math.max(200, Math.floor(entry.contentRect.height));
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      graphics = resolveAvatarGraphicsQuality(qualityRef.current,
+        captureAvatarGpuEnvironment(w, h, isSw));
+      renderer.setPixelRatio(graphics.pixelRatio);
       renderer.setSize(w, h);
     });
     ro.observe(container);
@@ -407,6 +418,13 @@ export function AlderDepthStage3D({
 
     const animate = (now: number) => {
       if (disposed) return;
+      if (qualityRef.current !== activePreset) {
+        activePreset = qualityRef.current;
+        graphics = resolveAvatarGraphicsQuality(activePreset,
+          captureAvatarGpuEnvironment(container.clientWidth, container.clientHeight, isSw));
+        renderer.setPixelRatio(graphics.pixelRatio);
+        renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+      }
       const dt = Math.min(0.05, (now - lastNow) * 0.001);
       lastNow = now;
 
