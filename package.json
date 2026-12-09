@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:security": "node --experimental-strip-types --test src/security/managementCapabilities.test.ts src/domain/workspaces.test.ts src/domain/encryptedWorkspace.test.ts"
+    "test:security": "node --experimental-strip-types --test src/security/managementCapabilities.test.ts src/domain/workspaces.test.ts src/domain/encryptedWorkspace.test.ts src/domain/opaqueSync.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.8.0",
