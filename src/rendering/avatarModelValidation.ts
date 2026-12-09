@@ -33,6 +33,34 @@ export async function validateGlbFile(file: File): Promise<AvatarAssetAssessment
     if (magic !== 0x46546c67 || version !== 2 || reported !== file.size) {
       return { valid: false, reason: 'Invalid GLB v2 signature or length.' };
     }
+    const chunkHeader = new DataView(await file.slice(12, 20).arrayBuffer());
+    if (chunkHeader.byteLength !== 8) return {
+      valid: false, reason: 'GLB is missing its JSON chunk header.',
+    };
+    const jsonLength = chunkHeader.getUint32(0, true);
+    const jsonType = chunkHeader.getUint32(4, true);
+    if (jsonType !== 0x4e4f534a || jsonLength === 0 ||
+        jsonLength > 16 * 1024 * 1024 || 20 + jsonLength > file.size) {
+      return { valid: false, reason: 'GLB contains an invalid or oversized JSON chunk.' };
+    }
+    const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(
+      await file.slice(20, 20 + jsonLength).arrayBuffer());
+    const decoded: unknown = JSON.parse(jsonText);
+    if (!decoded || typeof decoded !== 'object') {
+      return { valid: false, reason: 'Invalid GLB scene description.' };
+    }
+    const document = decoded as Record<string, unknown>;
+    const buffers = Array.isArray(document.buffers) ? document.buffers : [];
+    const images = Array.isArray(document.images) ? document.images : [];
+    const resources = [...buffers, ...images];
+    for (const item of resources) {
+      if (!item || typeof item !== 'object') continue;
+      const uri = (item as { uri?: unknown }).uri;
+      if (uri === undefined) continue; // BufferView-backed embedded GLB resource
+      if (typeof uri !== 'string' || !/^data:(image\\/(png|jpeg|webp)|application\\/octet-stream);base64,/i.test(uri)) {
+        return { valid: false, reason: 'GLB references external or unsupported resources.' };
+      }
+    }
     return { valid: true, reason: null };
   } catch {
     return { valid: false, reason: 'Cannot read GLB file header.' };
