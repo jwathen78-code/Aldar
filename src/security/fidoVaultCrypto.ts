@@ -114,7 +114,7 @@ export async function unwrapFidoVaultKey(
   const raw = new Uint8Array(await crypto.subtle.decrypt({
     name: 'AES-GCM', iv: new Uint8Array(nonce),
     additionalData: new Uint8Array(aad(expectedMode, expectedCredentialId, wrapped.keyId)),
-  }, wrappingKey, cipher));
+  }, wrappingKey, new Uint8Array(cipher)));
   try {
     if (raw.length !== 32) throw new Error('Invalid unwrapped key');
     return await crypto.subtle.importKey('raw', raw, {
