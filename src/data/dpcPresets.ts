@@ -102,6 +102,7 @@ export const TASK_LABELS: Record<TaskContext, string> = {
 
 export const INITIAL_AVATAR_CONFIG: AvatarConfig = {
   name: 'Alder',
+  renderQuality: 'auto',
   archetype: 'The Earthbound Sovereign',
   promptMode: 'full',
   systemPrompt: ALDER_FULL_PROMPT,

@@ -16,6 +16,7 @@ import { DpcDashboardView } from './components/DpcDashboardView';
 import { PoliciesView } from './components/PoliciesView';
 import { ReliabilityView } from './components/ReliabilityView';
 import { SecurityManagementView } from './components/SecurityManagementView';
+import { validateGlbFile } from './rendering/avatarModelValidation';
 import { VpnDnsView } from './components/VpnDnsView';
 import {
   AVATAR_URL,
@@ -382,8 +383,19 @@ export default function App() {
   }, []);
 
   const handleUploadCustomModel = useCallback(
-    (file: File, kind: 'glb' | 'image' | 'video') => {
+    async (file: File, kind: 'glb' | 'image' | 'video') => {
       setModelError(null);
+      if (kind === 'glb') {
+        const assessment = await validateGlbFile(file);
+        if (!assessment.valid) {
+          setModelError(assessment.reason);
+          return;
+        }
+      }
+      if (kind !== 'glb' && file.size > 96 * 1024 * 1024) {
+        setModelError('Avatar asset must be at most 96 MB.');
+        return;
+      }
       const url = URL.createObjectURL(file);
       if (kind === 'glb') {
         if (urlsRef.current.glb) URL.revokeObjectURL(urlsRef.current.glb);

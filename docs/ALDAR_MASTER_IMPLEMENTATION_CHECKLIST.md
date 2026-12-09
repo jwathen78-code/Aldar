@@ -31,6 +31,22 @@ Checked the accessible `feat/windows-android-sync-foundation` GitHub tree and se
 - [ ] **Latest branch CI builds must complete and pass**. Prior web checks passed after dependency correction; prior Android workflow setup had an obsolete SDK package error, corrected in CI but final APK compilation has not been confirmed.
 - [ ] No FIDO2/TOTP login, four-digit PIN verifier, Windows native write agent, live Group Policy changes, Android enrollment management, full desktop launcher, or production signed APK is ready.
 
+## Phase 2 development progress (branch `feat/aldar-implementation-phase2`)
+
+These are **code-level foundations**, not integrated production functionality:
+
+- [x] Personal/Work and Space data models reject cross-mode references and hidden or temporary chat records; imported AI output remains inert transcript data.
+- [x] AES-256-GCM sealed mode records, wrong-key/tamper tests and ciphertext-only offline storage interface with an IndexedDB backend; native hardware-backed per-mode key binding and unlock integration are still required.
+- [x] Offline sync record reconciliation supports conflicts, tombstones, device allowlist hooks and queueing only data; authenticated sync transport and encryption key provisioning are not yet implemented.
+- [x] Extensible metadata catalog for Google/Microsoft/Adobe, OpenAPI and MCP connectors with read/write proposal-only policy checks; no live vendor credentials or executed API calls.
+- [x] RFC 6238 software TOTP implementation with tests and replay counters; no native account enrollment, session unlock or tamper-resistant rate limiting yet.
+- [x] Configurable Auto/Battery/Balanced/High/Ultra avatar render profiles; GLB header/resource validation and polygon budgets; audio-reactive facial jaw shapes and animated rig clip selection/crossfade.
+- [x] Defined a 3D visual quality acceptance standard in [AVATAR_3D_FIDELITY.md](./AVATAR_3D_FIDELITY.md). A photoreal rigged production asset and real GPU tests remain outstanding.
+- [x] Added installable web app metadata, a static-only service worker and ciphertext-only offline cache foundations; never cache private API traffic, and never call this a fully functioning offline AI yet.
+- [x] Added a sandboxed **Windows desktop preview** source with single-instance lock, local-asset protocol, no native bridge, blocked remote navigation, disabled unapproved renderer permissions and restrictive CSP. Development-only source, **not** a validated signed desktop installer.
+- [ ] Production Windows installer, signed APK, validated login, physical FIDO2 vault, on-device inference, real API integrations, encrypted device sync transport and enterprise policy control still need substantial implementation.
+- [ ] CI checks on the **latest Phase 2 commit** must be green before moving code to a release candidate; later Android/Windows physical acceptance is separate.
+
 ## P0 — Make the existing phone app build and behave truthfully
 
 - [ ] Implement Android launcher `MainActivity`, real HOME selection, lifecycle, robust rendering and accessibility.

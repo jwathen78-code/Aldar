@@ -376,6 +376,7 @@ export function AgentView({
                 <AlderDepthStage3D
                   state={avatarState}
                   context={resolvedContext}
+                  renderQuality={state.avatarConfig.renderQuality || 'auto'}
                   accentHex={accentHex}
                   paused={state.avatarPaused}
                   customImageUrl={customImageUrl}
@@ -417,6 +418,7 @@ export function AgentView({
                   state={avatarState}
                   mode={state.avatarModel === '3d_bust' ? 'bust' : 'full'}
                   context={resolvedContext}
+                  renderQuality={state.avatarConfig.renderQuality || 'auto'}
                   accentHex={accentHex}
                   paused={state.avatarPaused}
                   customGlbUrl={customGlbUrl}
@@ -966,6 +968,7 @@ export function AgentView({
                 <AlderDepthStage3D
                   state={avatarState}
                   context={resolvedContext}
+                  renderQuality={state.avatarConfig.renderQuality || 'auto'}
                   accentHex={accentHex}
                   paused={state.avatarPaused}
                   customImageUrl={customImageUrl}
@@ -978,6 +981,7 @@ export function AgentView({
                   state={avatarState}
                   mode={state.avatarModel === '3d_bust' ? 'bust' : 'full'}
                   context={resolvedContext}
+                  renderQuality={state.avatarConfig.renderQuality || 'auto'}
                   accentHex={accentHex}
                   paused={state.avatarPaused}
                   customGlbUrl={customGlbUrl}

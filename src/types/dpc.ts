@@ -164,6 +164,8 @@ export type GeminiVoiceName = 'Charon' | 'Fenrir' | 'Puck' | 'Kore' | 'Zephyr';
 
 export interface AvatarConfig {
   name: string;
+  /** Adaptive PBR renderer quality with explicit Ultra mode on capable GPUs. */
+  renderQuality: import('../rendering/avatarQuality').AvatarQualityPreset;
   archetype: string;
   promptMode: 'full' | 'compact' | 'custom';
   systemPrompt: string;
