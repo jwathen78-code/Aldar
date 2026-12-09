@@ -42,6 +42,18 @@ Checked the accessible `feat/windows-android-sync-foundation` GitHub tree and se
 - [ ] Implement per-action user confirmation for sensitive writes, filesystem edits, application installs/settings changes, repository mutations and policy controls. Prevent credential, transcript and cross-mode data leakage.
 - [ ] Verify signed updates and supply chain; sandbox/validate downloaded 3D files and other assets; eliminate insecure demo credentials and misleading fake-success messages.
 
+## P0 — Authorized security management on Android and Windows
+
+- [ ] Build one **security-management dashboard** with capability discovery, effective policy inventory, desired-versus-actual drift, source of authority (local / domain / MDM / Device Owner / Knox), and clearly labeled unsupported or managed controls.
+- [ ] Implement **Android DevicePolicyManager** inventory and allowed management actions only after valid Device Owner or Profile Owner provisioning; never reassign or erase existing organizational enrollment without legitimate authority.
+- [ ] Implement optional **Samsung Knox** capabilities after confirming supported Knox APIs, device availability, license and organizational permissions. Do not confuse SDK-class detection with a licensed/authorized controller.
+- [ ] Implement **Windows local Group Policy** reads and authorized changes using supported administrative interfaces, with elevation, per-change approval, system state verification, backup and rollback. Respect domain GPO precedence, Windows App Control, Tamper Protection and MDM restrictions.
+- [ ] For **domain GPO**, require authorized domain administrative credentials/delegation and approved directory/group-policy interfaces; do not attempt to silently override existing enterprise policies or weaken security settings.
+- [ ] Implement **Windows/Entra/Intune/MDM enrollment management** and audit only through documented interfaces and tenant permissions. Provide enrollment visibility, compliant enrollment requests and authorized release/un-enrollment with confirmation; do not bypass organizational device management.
+- [ ] Add supported security inventory/control adapters for Windows Defender, firewall, BitLocker, Windows Update, device certificates, local account policy, audit logging and application control. Require policy-aware privilege checks and truthful verification of each change.
+- [ ] Expose **read-only** catalog of possible capabilities in `src/security/managementCapabilities.ts`; add tested native implementations per capability. The catalog/preflight must never be mistaken for an OS executor or a successful policy change.
+- [ ] Sensitive actions require a currently local, two-factor unlocked Aldar session, native OS privilege, explicit permission scope, owner approval, audit trail, safe rollback and post-operation readback. All external AI/provider requests remain non-executable proposals.
+
 ## P0 — Physical FIDO2 unlock and dedicated password vault
 
 - [ ] Aldar initial enrollment requires a **strong password** plus a verified **physical FIDO2 key or a TOTP authenticator app** (second factor). Never unlock with only one factor, voice, a remote provider or a background agent.
@@ -100,6 +112,15 @@ Checked the accessible `feat/windows-android-sync-foundation` GitHub tree and se
 - [ ] Add immutable identifiers, per-record revisions, tombstones, merge/conflict UI, idempotency, encrypted offline queues, incremental cursors and restart-safe retries.
 - [ ] Verify no other device can turn a synced record into a local action or silently unlock Aldar or its vault.
 
+## P1 — Universal external software connectors and control
+
+- [ ] Replace vendor-only hardcoding with a **versioned connector SDK/catalog** for approved APIs, OAuth/OIDC, OpenAPI, MCP-style tool servers, native OS integrations, CLI adapters where explicitly trusted, webhooks and event subscriptions.
+- [ ] Provide a unified integrations screen to register software endpoints, discover documented capabilities, connect accounts, show actual scopes/permissions, configure read/write tools, remove/revoke and inspect audit history.
+- [ ] Allow Aldar to **read and control any compatible external software** only to the extent that software exposes authorized APIs or controlled automation; give each action a typed schema, permissions and result confirmation. Unsupported software must remain unsupported, not simulated.
+- [ ] Keep locally activated commands separate from passive connector events and AI replies. No inbound connector/webhook may create a remote Aldar control session or install executable code.
+- [ ] Use scoped OAuth and user/tenant authorization when required; do not skip consent, OS UAC/elevation or enterprise policies. Do not place connector tokens in AI transcripts or the password vault without separate authorization.
+- [ ] Connectors respect Personal/Work isolation, FIDO2/password-or-PIN+2FA lock, offline cache/retry, privacy rules and signed/allowlisted extension distribution.
+
 ## P1 — Provider and product integrations
 
 - [ ] Create a Connectors screen with per-product Connect/Disconnect, supported scopes, granted read/write privileges, consent details, errors and revocation.
@@ -134,7 +155,7 @@ Checked the accessible `feat/windows-android-sync-foundation` GitHub tree and se
 4. **Vault:** physical FIDO2 key is necessary for a separate fresh vault unlock, including offline on tested hardware; no bypass or cloud plaintext.
 5. **Continuity:** offline model/voice where supported; searchable persistent conversation records; encrypted Android/Windows sync converges without data loss.
 6. **Organization:** separate Personal/Work memory, visible non-temporary chats, project Spaces, reviewed auto filing and verified non-leakage.
-7. **Connectors:** tested Google/Microsoft/Adobe and AI integrations show only genuinely supported operations, with no command or data-access escalation.
+7. **Connectors and security controls:** tested generic integrations and Google/Microsoft/Adobe AI adapters perform only authorized operations. Android Device Owner and Windows GPO/enrollment actions must respect actual OS/domain/tenant privileges, with no command or data-access escalation.
 8. **Release:** CI, physical tests and independent security assessment pass; risks and unsupported cases are documented.
 
 **Planning references:** [cross-platform design](./ANDROID_WINDOWS_CROSS_PLATFORM_PLAN.md) · [Aldar FIDO2 unlock](./FIDO2_ASSISTANT_UNLOCK.md) · [hardware-key vault](./FIDO2_HARDWARE_PASSWORD_VAULT.md).
