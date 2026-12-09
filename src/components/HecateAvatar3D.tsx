@@ -1401,6 +1401,10 @@ export function HecateAvatar3D({
         keyLight.shadow.map = null;
         keyLight.shadow.needsUpdate = true;
       }
+      if (!isSoftwareGl && now - lastTime < 1000 / graphics.frameCap - 1) {
+        frameId = window.requestAnimationFrame(tick);
+        return;
+      }
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 
