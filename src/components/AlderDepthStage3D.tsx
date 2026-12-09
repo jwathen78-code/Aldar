@@ -425,6 +425,10 @@ export function AlderDepthStage3D({
         renderer.setPixelRatio(graphics.pixelRatio);
         renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
       }
+      if (!isSw && now - lastNow < 1000 / graphics.frameCap - 1) {
+        rafId = window.requestAnimationFrame(animate);
+        return;
+      }
       const dt = Math.min(0.05, (now - lastNow) * 0.001);
       lastNow = now;
 
