@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { captureAvatarGpuEnvironment, resolveAvatarGraphicsQuality, type AvatarQualityPreset } from '../rendering/avatarQuality';
+import { captureAvatarGpuEnvironment, resolveAvatarGraphicsQuality, type AvatarQualityPreset, type AvatarGraphicsProfile } from '../rendering/avatarQuality';
+import { assessGlbModelStats, morphIndex } from '../rendering/avatarModelValidation';
 import type { AvatarState } from '../types/dpc';
 import type { ResolvedAvatarContext } from '../utils/avatarContextEngine';
 
@@ -350,6 +351,8 @@ export function HecateAvatar3D({
     alderRoot: THREE.Group;
     customRoot: THREE.Group;
     setMixer: (mixer: THREE.AnimationMixer | null) => void;
+    setSpeechTargets: (targets: Array<{ mesh: THREE.Mesh; index: number }>) => void;
+    getGraphicsProfile: () => AvatarGraphicsProfile;
     isSoftwareGl: boolean;
   } | null>(null);
 
@@ -402,6 +405,7 @@ export function HecateAvatar3D({
       disposeObject3D(child);
     }
     bundle.setMixer(null);
+    bundle.setSpeechTargets([]);
 
     if (!customGlbUrl) {
       bundle.alderRoot.visible = true;
@@ -418,12 +422,45 @@ export function HecateAvatar3D({
           return;
         }
         const model = gltf.scene;
+        const speechTargets: Array<{ mesh: THREE.Mesh; index: number }> = [];
+        let triangles = 0;
+        let meshes = 0;
+        let bones = 0;
+        let morphTargets = 0;
+        let pbrMaterials = 0;
         model.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            obj.castShadow = !bundle.isSoftwareGl;
-            obj.receiveShadow = !bundle.isSoftwareGl;
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          meshes += 1;
+          const geometry = mesh.geometry;
+          const position = geometry.getAttribute('position');
+          if (!position) return;
+          triangles += Math.ceil((geometry.index?.count ?? position.count) / 3);
+          const skinned = mesh as THREE.SkinnedMesh;
+          if (skinned.isSkinnedMesh) bones += skinned.skeleton?.bones.length ?? 0;
+          morphTargets += Object.keys(mesh.morphTargetDictionary ?? {}).length;
+          const materialList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          pbrMaterials += materialList.filter(m =>
+            (m as THREE.MeshStandardMaterial).isMeshStandardMaterial === true).length;
+          const index = morphIndex(mesh.morphTargetDictionary,
+            ['jawOpen', 'mouthOpen', 'viseme_aa', 'viseme_AA', 'viseme_O']);
+          if (index != null && mesh.morphTargetInfluences?.[index] !== undefined) {
+            speechTargets.push({ mesh, index });
           }
+          mesh.castShadow = !bundle.isSoftwareGl;
+          mesh.receiveShadow = !bundle.isSoftwareGl;
         });
+        const assessment = assessGlbModelStats(
+          { triangles, meshes, bones, morphTargets, pbrMaterials },
+          bundle.getGraphicsProfile(),
+        );
+        if (!assessment.valid) {
+          disposeObject3D(model);
+          bundle.alderRoot.visible = true;
+          onErrorRef.current?.(assessment.reason ?? '3D model exceeds GPU budget.');
+          return;
+        }
+        bundle.setSpeechTargets(speechTargets);
 
         // Auto-normalize height to ~1.85 units and seat flush on pedestal (y = 0)
         const box = new THREE.Box3().setFromObject(model);
@@ -1283,6 +1320,7 @@ export function HecateAvatar3D({
     }
 
     let customMixer: THREE.AnimationMixer | null = null;
+    let speechTargets: Array<{ mesh: THREE.Mesh; index: number }> = [];
     sceneBundleRef.current = {
       scene,
       alderRoot: character,
@@ -1290,6 +1328,8 @@ export function HecateAvatar3D({
       setMixer: (m) => {
         customMixer = m;
       },
+      setSpeechTargets: (targets) => { speechTargets = targets; },
+      getGraphicsProfile: () => graphics,
       isSoftwareGl,
     };
 
@@ -1450,6 +1490,17 @@ export function HecateAvatar3D({
       headGroup.rotation.z = THREE.MathUtils.damp(headGroup.rotation.z, emotionTiltZ, 4.5, dt);
 
       const liveAudio = audioLevelRef?.current ?? 0;
+      // Rigged custom GLBs animate their mouth using jawOpen/viseme morphs.
+      // Procedural fallback retains its existing jaw kinematics below.
+      for (const target of speechTargets) {
+        const influence = target.mesh.morphTargetInfluences;
+        if (!influence) continue;
+        const speaking = curState === 'speaking' && !isPaused;
+        const open = speaking ? Math.min(0.82,
+          Math.max(0.12 + Math.abs(Math.sin(elapsed * 10)) * 0.14, liveAudio * 0.8)) : 0;
+        influence[target.index] = THREE.MathUtils.damp(influence[target.index] ?? 0,
+          open, 14, dt);
+      }
       const jawOpen =
         curState === 'speaking' && !isPaused
           ? Math.max(
