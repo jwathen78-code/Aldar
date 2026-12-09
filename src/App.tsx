@@ -15,6 +15,7 @@ import { AuditLogsView } from './components/AuditLogsView';
 import { DpcDashboardView } from './components/DpcDashboardView';
 import { PoliciesView } from './components/PoliciesView';
 import { ReliabilityView } from './components/ReliabilityView';
+import { SecurityManagementView } from './components/SecurityManagementView';
 import { VpnDnsView } from './components/VpnDnsView';
 import {
   AVATAR_URL,
@@ -57,6 +58,7 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'dashboard', label: 'DPC Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard, mobile: true },
   { id: 'policies', label: 'Policies', shortLabel: 'Policies', icon: Shield, mobile: true },
+  { id: 'security', label: 'Security Management', shortLabel: 'Security', icon: Shield, mobile: true },
   { id: 'vpn', label: 'VPN & DNS', shortLabel: 'VPN', icon: GlobeLock, mobile: false },
   { id: 'agent', label: 'AI & Avatar', shortLabel: 'AI', icon: Sparkles, mobile: true },
   { id: 'audit', label: 'Audit & Logs', shortLabel: 'Audit', icon: FileText, mobile: false },
@@ -1185,6 +1187,8 @@ export default function App() {
               onDeprovision={handleDeprovision}
             />
           )}
+
+          {section === 'security' && <SecurityManagementView />}
 
           {section === 'policies' && (
             <PoliciesView
