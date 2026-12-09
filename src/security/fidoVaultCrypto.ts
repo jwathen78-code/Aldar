@@ -73,7 +73,8 @@ export async function createWrappedFidoVaultKey(
       verifiedFreshHardwarePrfOutput, mode, credentialId, salt,
     );
     const wrapped = await crypto.subtle.encrypt({
-      name: 'AES-GCM', iv: nonce, additionalData: aad(mode, credentialId, keyId),
+      name: 'AES-GCM', iv: new Uint8Array(nonce),
+      additionalData: new Uint8Array(aad(mode, credentialId, keyId)),
     }, wrappingKey, rawVaultKey);
     // Imported DEK is non-extractable; no plaintext vault DEK is persisted.
     const key = await crypto.subtle.importKey('raw', rawVaultKey,
@@ -111,8 +112,8 @@ export async function unwrapFidoVaultKey(
     verifiedFreshHardwarePrfOutput, expectedMode, expectedCredentialId, salt,
   );
   const raw = new Uint8Array(await crypto.subtle.decrypt({
-    name: 'AES-GCM', iv: nonce,
-    additionalData: aad(expectedMode, expectedCredentialId, wrapped.keyId),
+    name: 'AES-GCM', iv: new Uint8Array(nonce),
+    additionalData: new Uint8Array(aad(expectedMode, expectedCredentialId, wrapped.keyId)),
   }, wrappingKey, cipher));
   try {
     if (raw.length !== 32) throw new Error('Invalid unwrapped key');
