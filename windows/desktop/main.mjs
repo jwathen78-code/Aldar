@@ -51,6 +51,18 @@ if (!app.requestSingleInstanceLock()) {
     isolatedSession.webRequest.onBeforeRequest((details, callback) => {
       callback({ cancel: !details.url.startsWith('aldar://app/') });
     });
+    isolatedSession.webRequest.onHeadersReceived((details, callback) => {
+      const headers = { ...details.responseHeaders };
+      if (details.url.startsWith('aldar://app/')) {
+        headers['Content-Security-Policy'] = [
+          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+          "img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; " +
+          "connect-src 'self'; worker-src 'self'; object-src 'none'; frame-src 'none'; " +
+          "base-uri 'none'; form-action 'none'"
+        ];
+      }
+      callback({ responseHeaders: headers });
+    });
     const win = new BrowserWindow({
       width: 1280, height: 820, minWidth: 900, minHeight: 580,
       backgroundColor: '#090B0E',
