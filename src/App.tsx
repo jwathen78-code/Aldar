@@ -362,7 +362,7 @@ export default function App() {
   const handleTestVoice = useCallback(() => {
     const speaker = state.avatarConfig.name.trim() || 'Alder';
     void speakText(
-      `Right then. ${speaker} here. All system policies on your S25 Ultra are sorted and steady under your exclusive authority.`,
+      `Right then. ${speaker} here. This is the Aldar 3D development preview. Phone and Windows security settings are not connected.`,
       true
     );
   }, [speakText, state.avatarConfig.name]);
@@ -490,109 +490,28 @@ export default function App() {
     }));
   }, []);
 
-  const handleChangeAuthority = (authority: ManagementAuthority) => {
-    setState((prev) => {
-      const updated: DpcSystemState = {
-        ...prev,
-        authority,
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'AUTHORITY_CHANGED',
-          `Management authority set to ${authority}`
-        ),
-      };
-      return reconcilePolicies(updated).nextState;
-    });
-    showToast(`Authority updated to ${authority.replace('_', ' ')}`);
+  const handleChangeAuthority = (_authority: ManagementAuthority) => {
+    showToast('Native Device Owner state cannot be changed from the browser preview');
   };
 
-  const handleToggleKnoxLicense = (active: boolean) => {
-    setState((prev) => {
-      const updated: DpcSystemState = {
-        ...prev,
-        knoxLicenseActive: active,
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'KNOX_LICENSE_UPDATED',
-          `Samsung Knox Enterprise license ${active ? 'activated' : 'deactivated'}`
-        ),
-      };
-      return reconcilePolicies(updated).nextState;
-    });
-    showToast(`Knox license ${active ? 'activated' : 'deactivated'}`);
+  const handleToggleKnoxLicense = (_active: boolean) => {
+    showToast('Knox license changes require an authorized native Samsung API session');
   };
 
-  const handleTogglePolicy = (policyKey: string, nextEnabled: boolean) => {
-    setState((prev) => {
-      const target = prev.policies.find((p) => p.key === policyKey);
-      if (!target) return prev;
-      const canApply =
-        prev.authority !== 'unprovisioned' &&
-        (!target.requiresDeviceOwner || prev.authority === 'device_owner') &&
-        (!target.requiresKnox || (prev.knoxSdkAvailable && prev.knoxLicenseActive));
-
-      return {
-        ...prev,
-        policies: prev.policies.map((p) =>
-          p.key === policyKey
-            ? { ...p, desiredEnabled: nextEnabled, actualEnabled: canApply ? nextEnabled : false }
-            : p
-        ),
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'POLICY_UPDATED',
-          `${target.title} -> ${nextEnabled ? 'ENFORCED' : 'DISABLED'}`
-        ),
-      };
-    });
+  const handleTogglePolicy = (_policyKey: string, _enabled: boolean) => {
+    showToast('Policy write blocked until native OWNER MFA and approval are implemented');
   };
 
   const handleReconcile = () => {
-    let repairedCount = 0;
-    setState((prev) => {
-      const res = reconcilePolicies(prev);
-      repairedCount = res.repaired;
-      return res.nextState;
-    });
-    showToast(
-      repairedCount > 0
-        ? `Reconciled ${repairedCount} drifted policy(ies) with Android DPM`
-        : 'All desired policies match Android DPM state'
-    );
+    showToast('No Android DPC is attached to this browser preview');
   };
 
   const handleSimulateDrift = () => {
-    setState((prev) => {
-      const candidate = prev.policies.find(
-        (p) => p.desiredEnabled && p.actualEnabled && p.systemEnforced
-      );
-      if (!candidate) return prev;
-      return {
-        ...prev,
-        policies: prev.policies.map((p) =>
-          p.key === candidate.key ? { ...p, actualEnabled: false } : p
-        ),
-        auditLog: appendAuditLog(
-          prev,
-          'DPC_RECONCILE',
-          'DRIFT_DETECTED',
-          `Simulated drift on ${candidate.key}: desired=true, actual=false`
-        ),
-      };
-    });
-    showToast('Simulated policy drift — click Reconcile to repair');
+    showToast('Device drift simulation is disabled until verified native status exists');
   };
 
-  const handleResolveProposal = (proposalId: string, decision: 'approved' | 'rejected') => {
-    setState((prev) => resolvePolicyProposal(prev, proposalId, decision));
-    showToast(
-      decision === 'approved'
-        ? `Proposal ${proposalId} authorized by OWNER`
-        : `Proposal ${proposalId} rejected`
-    );
+  const handleResolveProposal = (_proposalId: string, _decision: 'approved' | 'rejected') => {
+    showToast('Native OWNER approval is unavailable; no policy changed');
   };
 
   const handleToggleComponent = (key: keyof DpcSystemState['componentHealth']) => {
@@ -666,121 +585,27 @@ export default function App() {
   };
 
   const handleDeprovision = () => {
-    setState((prev) => {
-      const cleared: DpcSystemState = {
-        ...prev,
-        authority: 'unprovisioned',
-        policies: prev.policies.map((p) => ({ ...p, actualEnabled: false })),
-        vpn: { ...prev.vpn, alwaysOnEnabled: false, lockdownMode: false, status: 'disconnected' },
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'DEPROVISIONED',
-          'Executed clearDeviceOwnerApp(com.hecate.dpc); management authority released'
-        ),
-      };
-      return cleared;
-    });
-    showToast('Device Owner authority cleared');
+    showToast('Deprovisioning is unavailable without verified native OWNER authentication');
   };
 
-  const handleAddCertificate = (alias: string, subject: string, expires: string) => {
-    const fpRaw = computeEntryHash(`${alias}|${subject}|${expires}`);
-    const fingerprint = fpRaw.match(/.{1,2}/g)?.join(':') ?? fpRaw;
-    setState((prev) => ({
-      ...prev,
-      certificates: [
-        {
-          id: `cert-${Date.now()}`,
-          alias,
-          subject,
-          fingerprint,
-          installedBy: 'OWNER',
-          expires,
-        },
-        ...prev.certificates,
-      ],
-      auditLog: appendAuditLog(
-        prev,
-        'OWNER',
-        'CA_CERT_INSTALLED',
-        `Installed CA cert "${alias}" (${subject})`
-      ),
-    }));
-    showToast(`Installed CA certificate ${alias}`);
+  const handleAddCertificate = (_alias: string, _subject: string, _expires: string) => {
+    showToast('Certificate installation requires authenticated Android system APIs');
   };
 
-  const handleRevokeCertificate = (id: string) => {
-    setState((prev) => {
-      const target = prev.certificates.find((c) => c.id === id);
-      if (!target) return prev;
-      return {
-        ...prev,
-        certificates: prev.certificates.filter((c) => c.id !== id),
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'CA_CERT_REVOKED',
-          `Revoked CA cert "${target.alias}"`
-        ),
-      };
-    });
-    showToast('CA certificate revoked');
+  const handleRevokeCertificate = (_id: string) => {
+    showToast('Certificate revocation requires authenticated Android system APIs');
   };
 
-  const handleUpdateVpn = (patch: Partial<VpnDnsConfig>, auditDetail: string) => {
-    setState((prev) => ({
-      ...prev,
-      vpn: { ...prev.vpn, ...patch, independentOfAi: true },
-      auditLog: appendAuditLog(prev, 'VPN_MODULE', 'VPN_CONFIG_UPDATED', auditDetail),
-    }));
+  const handleUpdateVpn = (_patch: Partial<VpnDnsConfig>, _auditDetail: string) => {
+    showToast('VPN/DNS changes are disabled: no operational tunnel or DPC session');
   };
 
   const handleSimulateDropRecover = () => {
-    setState((prev) => ({
-      ...prev,
-      vpn: {
-        ...prev.vpn,
-        status: prev.vpn.alwaysOnEnabled ? 'reconnecting' : 'disconnected',
-        lastError: null,
-      },
-      auditLog: appendAuditLog(
-        prev,
-        'VPN_MODULE',
-        'VPN_RECONNECT_START',
-        'Network handoff detected; initiating independent tunnel restore'
-      ),
-    }));
-
-    window.setTimeout(() => {
-      setState((prev) => {
-        if (!prev.vpn.alwaysOnEnabled) return prev;
-        return {
-          ...prev,
-          vpn: { ...prev.vpn, status: 'connected', lastError: null },
-          auditLog: appendAuditLog(
-            prev,
-            'VPN_MODULE',
-            'VPN_RECONNECTED',
-            `Restored ${prev.vpn.protocol} tunnel to ${prev.vpn.endpoint}`
-          ),
-        };
-      });
-      showToast('VPN tunnel restored');
-    }, 600);
+    showToast('Cannot simulate a real VPN connection in this browser preview');
   };
 
   const handleSimulateTunnelError = () => {
-    const errText = `Handshake timeout reaching ${state.vpn.endpoint}. ${
-      state.vpn.lockdownMode
-        ? 'Lockdown mode is blocking non-VPN traffic.'
-        : 'Enable lockdown mode to block fallback traffic.'
-    }`;
-    setState((prev) => ({
-      ...prev,
-      vpn: { ...prev.vpn, status: 'error', lastError: errText },
-      auditLog: appendAuditLog(prev, 'VPN_MODULE', 'VPN_ERROR', errText),
-    }));
+    showToast('VPN is not configured and no live tunnel is available');
   };
 
   const handleRunScenario = (id: FailureScenarioId) => {
@@ -798,26 +623,8 @@ export default function App() {
     showToast('Executed all 9 reliability failure scenarios');
   };
 
-  const handleLaunchApp = (packageName: string) => {
-    setState((prev) => {
-      const target = prev.installedApps.find((a) => a.packageName === packageName);
-      if (!target || target.status === 'suspended') return prev;
-      return {
-        ...prev,
-        installedApps: prev.installedApps.map((app) => {
-          if (app.packageName === packageName) return { ...app, status: 'foreground' };
-          if (app.status === 'foreground') return { ...app, status: 'running' };
-          return app;
-        }),
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'APP_LAUNCHED',
-          `Brought ${target.label} (${target.packageName}) to foreground`
-        ),
-      };
-    });
-    showToast(`Launched ${packageName}`);
+  const handleLaunchApp = (_packageName: string) => {
+    showToast('Real app launching requires the native Android/Windows launcher');
   };
 
   const handleSendPrompt = async (prompt: string) => {
