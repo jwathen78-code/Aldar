@@ -71,7 +71,8 @@ export async function sealVaultEntry(
   validateKey(key); validateMode(mode); validateEntry(entry);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt({
-    name: 'AES-GCM', iv, additionalData: context(mode, entry.id), tagLength: 128,
+    name: 'AES-GCM', iv: new Uint8Array(iv),
+    additionalData: new Uint8Array(context(mode, entry.id)), tagLength: 128,
   }, key, enc.encode(JSON.stringify(entry)));
   return { version: 1, mode, id: entry.id,
     iv: base64(iv), ciphertext: base64(new Uint8Array(ciphertext)) };
@@ -89,7 +90,7 @@ export async function openVaultEntry(
   if (iv.length !== 12 || payload.length < 17) throw new Error('Corrupt vault record');
   const raw = await crypto.subtle.decrypt({
     name: 'AES-GCM', iv: new Uint8Array(iv),
-    additionalData: context(expectedMode, sealed.id), tagLength: 128,
+    additionalData: new Uint8Array(context(expectedMode, sealed.id)), tagLength: 128,
   }, key, new Uint8Array(payload));
   let data: unknown;
   try { data = JSON.parse(dec.decode(raw)); }
