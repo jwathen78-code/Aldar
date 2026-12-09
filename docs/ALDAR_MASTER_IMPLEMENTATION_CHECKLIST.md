@@ -47,6 +47,18 @@ These are **code-level foundations**, not integrated production functionality:
 - [ ] Production Windows installer, signed APK, validated login, physical FIDO2 vault, on-device inference, real API integrations, encrypted device sync transport and enterprise policy control still need substantial implementation.
 - [ ] CI checks on the **latest Phase 2 commit** must be green before moving code to a release candidate; later Android/Windows physical acceptance is separate.
 
+## Phase 3 development progress (branch `feat/aldar-phase3-native-security`)
+
+- [x] Local-only, deny-by-default **preflight** for command source, current device, Personal/Work mode, claimed MFA factors, expiry, one-time intent IDs and per-action local approval. This is a pure checked interface, **not** native authentication.
+- [x] Vault-key AES-GCM wrapping from fresh verified FIDO2 PRF output, and mode-isolated encrypted credential records. Tests check wrong key/credential, wrong mode and corruption. A physical authenticator ceremony and signed device identity are **not** yet connected.
+- [x] Android IPC proposal allowlist and encrypted, size-bounded, process-restart-safe pending queue. The current AIDL service **cannot approve or apply any proposal**. It reports observed Device Owner/Knox status without claiming a licensed Knox connection.
+- [x] All Android DPC privileged policy mutation methods and deprovisioning fail closed pending trusted native MFA and separate owner authorization.
+- [x] Browser preview no longer reads or writes full DPC state, private AI memories or conversations to plaintext localStorage. Only allowlisted harmless visual settings may persist. Legacy unencrypted browser data is left untouched for voluntary secure migration, not silently destroyed.
+- [x] Personal and Work preview headers switch isolated volatile conversation and memory views. This is **not** production encrypted/continuous cross-device memory or a persistent chat service.
+- [ ] Authenticated native Windows/Android owner login, password+FIDO2 or TOTP enrollment, four-digit PIN hardening, hardware key vault access and secured persistence still require implementation and device tests.
+- [ ] A production server with device registration, end-to-end sync, production app installers/signing, offline language model and functioning vendor connectors remains to be built.
+- [ ] No action may be executed based on a JavaScript `VerifiedNativeSession` claim; the native host must verify cryptographic factor proof and enforce one-time nonces in its own protected storage before accepting any command.
+
 ## P0 — Make the existing phone app build and behave truthfully
 
 - [ ] Implement Android launcher `MainActivity`, real HOME selection, lifecycle, robust rendering and accessibility.
