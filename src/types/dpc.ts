@@ -182,7 +182,7 @@ export interface AvatarConfig {
 }
 
 export interface DpcSystemState {
-  deviceModel: 'SM-S938U';
+  deviceModel: string;
   firmwareLabel: string;
   authority: ManagementAuthority;
   knoxSdkAvailable: boolean;
