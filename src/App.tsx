@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Activity,
   Download,
@@ -47,6 +48,19 @@ import {
   runReliabilityScenario,
   serializePolicyBackup,
 } from './utils/dpcEngine';
+import {
+  downloadDriveFileAsBlob,
+  openGooglePicker,
+  uploadJsonBackupToDrive,
+  type PickedDriveFile,
+} from './utils/googlePicker';
+import {
+  clearAccessToken,
+  getAccessToken,
+  googleSignIn,
+  initAuth,
+  logout,
+} from './utils/googleWorkspaceAuth';
 
 const NAV_ITEMS: {
   id: DpcSection;
@@ -143,6 +157,12 @@ export default function App() {
   const [customVideoUrl, setCustomVideoUrl] = useState<string | null>(null);
   const [customVoiceSampleUrl, setCustomVoiceSampleUrl] = useState<string | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
+  const [googleUser, setGoogleUser] = useState<User | null>(null);
+  const [googleNeedsAuth, setGoogleNeedsAuth] = useState(true);
+  const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [pickedDriveFiles, setPickedDriveFiles] = useState<PickedDriveFile[]>([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioLevelRef = useRef(0);
   const audioMeterRafRef = useRef(0);
@@ -199,6 +219,20 @@ export default function App() {
     const id = window.setTimeout(() => setToast(null), 3200);
     return () => window.clearTimeout(id);
   }, [toast]);
+
+  useEffect(() => {
+    const unsub = initAuth(
+      (user) => {
+        setGoogleUser(user);
+        setGoogleNeedsAuth(false);
+        setDriveError(null);
+      },
+      () => {
+        setGoogleNeedsAuth(true);
+      }
+    );
+    return () => unsub();
+  }, []);
 
   const speakBrowserBritishFallback = useCallback((text: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -622,31 +656,281 @@ export default function App() {
     showToast('Exported local JSON policy backup');
   };
 
-  const handleImportBackup = (rawJson: string): { ok: boolean; message: string } => {
-    const parsed = parsePolicyBackup(rawJson);
-    if (!parsed.ok) {
-      return { ok: false, message: parsed.error };
+  const handleImportBackup = useCallback(
+    (rawJson: string): { ok: boolean; message: string } => {
+      const parsed = parsePolicyBackup(rawJson);
+      if (!parsed.ok) {
+        return { ok: false, message: parsed.error };
+      }
+      const desiredMap = new Map(parsed.policies.map((p) => [p.key, p.desiredEnabled]));
+      setState((prev) => {
+        const updated: DpcSystemState = {
+          ...prev,
+          policies: prev.policies.map((p) =>
+            desiredMap.has(p.key) ? { ...p, desiredEnabled: desiredMap.get(p.key)! } : p
+          ),
+          vpn: parsed.vpn ? { ...prev.vpn, ...parsed.vpn, independentOfAi: true } : prev.vpn,
+          auditLog: appendAuditLog(
+            prev,
+            'OWNER',
+            'BACKUP_RESTORED',
+            `Restored ${parsed.policies.length} policy setting(s) from local JSON backup`
+          ),
+        };
+        return reconcilePolicies(updated).nextState;
+      });
+      showToast(`Restored ${parsed.policies.length} policy settings`);
+      return { ok: true, message: `Restored and reconciled ${parsed.policies.length} policies.` };
+    },
+    [showToast]
+  );
+
+  const handleGoogleSignIn = useCallback(async () => {
+    setIsGoogleSigningIn(true);
+    setDriveError(null);
+    try {
+      const result = await googleSignIn();
+      setGoogleUser(result.user);
+      setGoogleNeedsAuth(false);
+      showToast(`Connected Google Drive as ${result.user.email || 'Google user'}`);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.';
+      setDriveError(msg);
+      showToast(msg);
+    } finally {
+      setIsGoogleSigningIn(false);
     }
-    const desiredMap = new Map(parsed.policies.map((p) => [p.key, p.desiredEnabled]));
-    setState((prev) => {
-      const updated: DpcSystemState = {
-        ...prev,
-        policies: prev.policies.map((p) =>
-          desiredMap.has(p.key) ? { ...p, desiredEnabled: desiredMap.get(p.key)! } : p
-        ),
-        vpn: parsed.vpn ? { ...prev.vpn, ...parsed.vpn, independentOfAi: true } : prev.vpn,
-        auditLog: appendAuditLog(
-          prev,
-          'OWNER',
-          'BACKUP_RESTORED',
-          `Restored ${parsed.policies.length} policy setting(s) from local JSON backup`
-        ),
-      };
-      return reconcilePolicies(updated).nextState;
-    });
-    showToast(`Restored ${parsed.policies.length} policy settings`);
-    return { ok: true, message: `Restored and reconciled ${parsed.policies.length} policies.` };
+  }, [showToast]);
+
+  const handleGoogleLogout = useCallback(async () => {
+    await logout();
+    setGoogleUser(null);
+    setGoogleNeedsAuth(true);
+    setDriveError(null);
+    showToast('Disconnected Google Drive session');
+  }, [showToast]);
+
+  const requireGoogleToken = useCallback(async (): Promise<string | null> => {
+    const token = await getAccessToken();
+    if (!token) {
+      setGoogleNeedsAuth(true);
+      setDriveError('Sign in with Google to open Google Drive Picker.');
+      showToast('Sign in with Google required to access Drive Picker');
+      return null;
+    }
+    return token;
+  }, [showToast]);
+
+  const classifyAvatarAssetKind = (
+    name: string,
+    mimeType: string
+  ): 'glb' | 'image' | 'video' | null => {
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.glb') || lower.endsWith('.gltf') || mimeType.includes('gltf')) {
+      return 'glb';
+    }
+    if (
+      lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg') ||
+      lower.endsWith('.webp') ||
+      mimeType.startsWith('image/')
+    ) {
+      return 'image';
+    }
+    if (lower.endsWith('.mp4') || lower.endsWith('.webm') || mimeType.startsWith('video/')) {
+      return 'video';
+    }
+    return null;
   };
+
+  const handlePickDriveFiles = useCallback(
+    async (options?: { title?: string; mimeTypes?: string; allowMultiSelect?: boolean }) => {
+      const token = await requireGoogleToken();
+      if (!token) return;
+      setDriveBusy(true);
+      setDriveError(null);
+      try {
+        const docs = await openGooglePicker({
+          accessToken: token,
+          title: options?.title ?? 'Select files from Google Drive',
+          mimeTypes: options?.mimeTypes,
+          allowMultiSelect: options?.allowMultiSelect ?? true,
+          includeUploadView: false,
+        });
+        if (docs.length > 0) {
+          setPickedDriveFiles((prev) => {
+            const existingIds = new Set(prev.map((f) => f.id));
+            const fresh = docs.filter((d) => !existingIds.has(d.id));
+            return [...fresh, ...prev];
+          });
+          showToast(`Selected ${docs.length} file(s) from Google Drive`);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Google Picker failed to open.';
+        if (msg.includes('401') || msg.toLowerCase().includes('expired')) {
+          clearAccessToken();
+          setGoogleNeedsAuth(true);
+        }
+        setDriveError(msg);
+        showToast(msg);
+      } finally {
+        setDriveBusy(false);
+      }
+    },
+    [requireGoogleToken, showToast]
+  );
+
+  const handlePickCustomAvatarFromDrive = useCallback(async () => {
+    const token = await requireGoogleToken();
+    if (!token) return;
+    setDriveBusy(true);
+    setDriveError(null);
+    setModelError(null);
+    try {
+      const docs = await openGooglePicker({
+        accessToken: token,
+        title: 'Select 3D Model (.glb/.gltf), Portrait, or Video Loop',
+        allowMultiSelect: false,
+        includeUploadView: true,
+      });
+      if (docs.length === 0) return;
+      const doc = docs[0];
+      const kind = classifyAvatarAssetKind(doc.name, doc.mimeType);
+      if (!kind) {
+        const unsupported = `Unsupported file "${doc.name}". Choose a .glb, .gltf, .png, .jpg, .webp, .mp4, or .webm file.`;
+        setModelError(unsupported);
+        showToast(unsupported);
+        return;
+      }
+      const blob = await downloadDriveFileAsBlob(doc.id, token);
+      const file = new File([blob], doc.name, { type: doc.mimeType || blob.type });
+      handleUploadCustomModel(file, kind);
+      setPickedDriveFiles((prev) => (prev.some((f) => f.id === doc.id) ? prev : [doc, ...prev]));
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to load avatar asset from Google Drive.';
+      if (msg.includes('401') || msg.toLowerCase().includes('expired')) {
+        clearAccessToken();
+        setGoogleNeedsAuth(true);
+      }
+      setModelError(msg);
+      setDriveError(msg);
+      showToast(msg);
+    } finally {
+      setDriveBusy(false);
+    }
+  }, [handleUploadCustomModel, requireGoogleToken, showToast]);
+
+  const handleLoadPickedFileAsAvatar = useCallback(
+    async (picked: PickedDriveFile) => {
+      const kind = classifyAvatarAssetKind(picked.name, picked.mimeType);
+      if (!kind) {
+        showToast(`"${picked.name}" is not a supported avatar asset (.glb, image, or video).`);
+        return;
+      }
+      const token = await requireGoogleToken();
+      if (!token) return;
+      setDriveBusy(true);
+      setDriveError(null);
+      setModelError(null);
+      try {
+        const blob = await downloadDriveFileAsBlob(picked.id, token);
+        const file = new File([blob], picked.name, { type: picked.mimeType || blob.type });
+        handleUploadCustomModel(file, kind);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to download Drive asset.';
+        if (msg.includes('401') || msg.toLowerCase().includes('expired')) {
+          clearAccessToken();
+          setGoogleNeedsAuth(true);
+        }
+        setModelError(msg);
+        setDriveError(msg);
+        showToast(msg);
+      } finally {
+        setDriveBusy(false);
+      }
+    },
+    [handleUploadCustomModel, requireGoogleToken, showToast]
+  );
+
+  const handleRestoreBackupFromDrive = useCallback(async (): Promise<{
+    ok: boolean;
+    message: string;
+  } | null> => {
+    const token = await requireGoogleToken();
+    if (!token) return null;
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      const docs = await openGooglePicker({
+        accessToken: token,
+        title: 'Select hecate-dpc-backup-v1 JSON from Google Drive',
+        mimeTypes: 'application/json',
+        allowMultiSelect: false,
+      });
+      if (docs.length === 0) return null;
+      const doc = docs[0];
+      const blob = await downloadDriveFileAsBlob(doc.id, token);
+      const rawJson = await blob.text();
+      const result = handleImportBackup(rawJson);
+      setPickedDriveFiles((prev) => (prev.some((f) => f.id === doc.id) ? prev : [doc, ...prev]));
+      return result;
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to restore backup from Google Drive.';
+      if (msg.includes('401') || msg.toLowerCase().includes('expired')) {
+        clearAccessToken();
+        setGoogleNeedsAuth(true);
+      }
+      setDriveError(msg);
+      showToast(msg);
+      return { ok: false, message: msg };
+    } finally {
+      setDriveBusy(false);
+    }
+  }, [handleImportBackup, requireGoogleToken, showToast]);
+
+  const handleSaveBackupToDrive = useCallback(
+    async (filename: string): Promise<{ ok: boolean; message: string }> => {
+      const token = await requireGoogleToken();
+      if (!token) {
+        return { ok: false, message: 'Sign in with Google first to save to Drive.' };
+      }
+      setDriveBusy(true);
+      setDriveError(null);
+      try {
+        const json = serializePolicyBackup(state);
+        const created = await uploadJsonBackupToDrive(filename, json, token);
+        setPickedDriveFiles((prev) => [created, ...prev]);
+        setState((prev) => ({
+          ...prev,
+          auditLog: appendAuditLog(
+            prev,
+            'OWNER',
+            'DRIVE_BACKUP_SAVED',
+            `Uploaded policy snapshot ${created.name} to Google Drive`
+          ),
+        }));
+        showToast(`Saved ${created.name} to Google Drive`);
+        return { ok: true, message: `Saved ${created.name} to Google Drive.` };
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Failed to save backup to Google Drive.';
+        if (msg.includes('401') || msg.toLowerCase().includes('expired')) {
+          clearAccessToken();
+          setGoogleNeedsAuth(true);
+        }
+        setDriveError(msg);
+        showToast(msg);
+        return { ok: false, message: msg };
+      } finally {
+        setDriveBusy(false);
+      }
+    },
+    [requireGoogleToken, showToast, state]
+  );
 
   const handleDeprovision = () => {
     setState((prev) => {
@@ -1043,6 +1327,29 @@ export default function App() {
     }
   };
 
+  const handleSendDriveFileToAgent = async (picked: PickedDriveFile) => {
+    const isTextLike =
+      picked.mimeType.startsWith('text/') ||
+      picked.mimeType === 'application/json' ||
+      /\.(txt|md|json|csv|xml|kt|ts|tsx|log)$/i.test(picked.name);
+    let snippet = '';
+    if (isTextLike) {
+      const token = await getAccessToken();
+      if (token) {
+        try {
+          const blob = await downloadDriveFileAsBlob(picked.id, token);
+          const text = await blob.text();
+          snippet = `\n\nFile excerpt (${picked.name}):\n\`\`\`\n${text.slice(0, 2400)}\n\`\`\``;
+        } catch {
+          // Google Docs/Sheets native exports are not plain raw media; fall back to metadata
+        }
+      }
+    }
+    await handleSendPrompt(
+      `Review this file I selected via Google Drive Picker: "${picked.name}" (${picked.mimeType}, Drive ID: ${picked.id}). Summarize what it is and how it relates to my S25 Ultra / Hecate setup.${snippet}`
+    );
+  };
+
   const pendingCount = state.proposals.filter((p) => p.status === 'pending').length;
 
   return (
@@ -1173,6 +1480,13 @@ export default function App() {
               state={state}
               avatarState={avatarState}
               customImageUrl={customImageUrl}
+              googleNeedsAuth={googleNeedsAuth}
+              googleUserEmail={googleUser?.email ?? null}
+              isGoogleSigningIn={isGoogleSigningIn}
+              driveBusy={driveBusy}
+              onGoogleSignIn={() => void handleGoogleSignIn()}
+              onConfirmSaveBackupToDrive={handleSaveBackupToDrive}
+              onRestoreBackupFromDrive={handleRestoreBackupFromDrive}
               onNavigate={setSection}
               onChangeAuthority={handleChangeAuthority}
               onToggleKnoxLicense={handleToggleKnoxLicense}
@@ -1231,6 +1545,21 @@ export default function App() {
               onUploadVoiceSample={handleUploadVoiceSample}
               onClearVoiceSample={handleClearVoiceSample}
               onCustomModelError={setModelError}
+              googleNeedsAuth={googleNeedsAuth}
+              googleUserEmail={googleUser?.email ?? null}
+              isGoogleSigningIn={isGoogleSigningIn}
+              driveBusy={driveBusy}
+              driveError={driveError}
+              pickedDriveFiles={pickedDriveFiles}
+              onGoogleSignIn={() => void handleGoogleSignIn()}
+              onGoogleLogout={() => void handleGoogleLogout()}
+              onPickDriveFiles={() => void handlePickDriveFiles()}
+              onPickCustomAvatarFromDrive={() => void handlePickCustomAvatarFromDrive()}
+              onLoadPickedFileAsAvatar={(file) => void handleLoadPickedFileAsAvatar(file)}
+              onSendDriveFileToAgent={(file) => void handleSendDriveFileToAgent(file)}
+              onRemovePickedDriveFile={(id) =>
+                setPickedDriveFiles((prev) => prev.filter((f) => f.id !== id))
+              }
               onSetProvider={(provider: AiProviderId) =>
                 setState((prev) => ({ ...prev, activeProvider: provider }))
               }

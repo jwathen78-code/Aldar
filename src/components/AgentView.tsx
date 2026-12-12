@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react';
 import {
   ArrowUpRight,
+  ExternalLink,
+  FileText,
+  FolderOpen,
+  LogOut,
   Maximize2,
   Mic,
   MicOff,
@@ -10,6 +14,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  Sparkles,
   Square,
   Trash2,
   Volume2,
@@ -26,8 +31,10 @@ import type {
   DpcSystemState,
 } from '../types/dpc';
 import type { ResolvedAvatarContext } from '../utils/avatarContextEngine';
+import type { PickedDriveFile } from '../utils/googlePicker';
 import { AlderDepthStage3D } from './AlderDepthStage3D';
 import { AvatarStudioSection } from './AvatarStudioSection';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { HecateAvatar } from './HecateAvatar';
 import { HecateAvatar3D } from './HecateAvatar3D';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -55,6 +62,19 @@ interface AgentViewProps {
   onUploadVoiceSample: (file: File) => void;
   onClearVoiceSample: () => void;
   onCustomModelError: (err: string | null) => void;
+  googleNeedsAuth: boolean;
+  googleUserEmail: string | null;
+  isGoogleSigningIn: boolean;
+  driveBusy: boolean;
+  driveError: string | null;
+  pickedDriveFiles: PickedDriveFile[];
+  onGoogleSignIn: () => void;
+  onGoogleLogout: () => void;
+  onPickDriveFiles: () => void;
+  onPickCustomAvatarFromDrive: () => void;
+  onLoadPickedFileAsAvatar: (file: PickedDriveFile) => void;
+  onSendDriveFileToAgent: (file: PickedDriveFile) => void;
+  onRemovePickedDriveFile: (id: string) => void;
   onSetProvider: (provider: AiProviderId) => void;
   onToggleMultiAgent: (enabled: boolean) => void;
   onToggleVoiceReply: (enabled: boolean) => void;
@@ -120,6 +140,19 @@ export function AgentView({
   onUploadVoiceSample,
   onClearVoiceSample,
   onCustomModelError,
+  googleNeedsAuth,
+  googleUserEmail,
+  isGoogleSigningIn,
+  driveBusy,
+  driveError,
+  pickedDriveFiles,
+  onGoogleSignIn,
+  onGoogleLogout,
+  onPickDriveFiles,
+  onPickCustomAvatarFromDrive,
+  onLoadPickedFileAsAvatar,
+  onSendDriveFileToAgent,
+  onRemovePickedDriveFile,
   onSetProvider,
   onToggleMultiAgent,
   onToggleVoiceReply,
@@ -749,6 +782,12 @@ export function AgentView({
         modelError={modelError}
         customVoiceSampleUrl={customVoiceSampleUrl}
         isSynthesizingVoice={isSynthesizingVoice}
+        googleNeedsAuth={googleNeedsAuth}
+        googleUserEmail={googleUserEmail}
+        isGoogleSigningIn={isGoogleSigningIn}
+        driveBusy={driveBusy}
+        onGoogleSignIn={onGoogleSignIn}
+        onPickCustomAvatarFromDrive={onPickCustomAvatarFromDrive}
         onUpdateConfig={onUpdateAvatarConfig}
         onUploadCustomModel={onUploadCustomModel}
         onRestoreBuiltInModel={onRestoreBuiltInModel}
@@ -756,6 +795,141 @@ export function AgentView({
         onClearVoiceSample={onClearVoiceSample}
         onTestVoice={onTestVoice}
       />
+
+      {/* Google Drive Picker Workspace Panel */}
+      <section
+        aria-label="Google Drive Picker"
+        className="hecate-card space-y-4 rounded-2xl p-5"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[#ECEFF4]">
+              Google Drive Picker
+            </h2>
+            <p className="text-xs text-[#94A3B8]">
+              Select files from your Google Drive with your explicit permission for Alder to inspect or load as an avatar asset.
+            </p>
+          </div>
+          {googleNeedsAuth ? (
+            <div className="shrink-0">
+              <GoogleSignInButton
+                onClick={onGoogleSignIn}
+                disabled={isGoogleSigningIn}
+              />
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {googleUserEmail && (
+                <span className="font-mono text-[11px] text-[#94A3B8]">
+                  {googleUserEmail}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={driveBusy}
+                onClick={onPickDriveFiles}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#D4A359] px-3.5 text-xs font-semibold text-[#090B0E] transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                {driveBusy ? 'Opening Picker…' : 'Open Google Picker'}
+              </button>
+              <button
+                type="button"
+                onClick={onGoogleLogout}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] px-3 text-xs font-medium text-[#CBD5E1] hover:bg-white/[0.05]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign out
+              </button>
+            </div>
+          )}
+        </div>
+
+        {driveError && (
+          <div className="rounded-lg border border-[#F87171]/35 bg-[#F87171]/10 px-3.5 py-2.5 text-xs text-[#FECACA]">
+            {driveError}
+          </div>
+        )}
+
+        {pickedDriveFiles.length > 0 ? (
+          <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#090B0E] px-4">
+            {pickedDriveFiles.map((file) => {
+              const lowerName = file.name.toLowerCase();
+              const isAvatarAsset =
+                lowerName.endsWith('.glb') ||
+                lowerName.endsWith('.gltf') ||
+                lowerName.endsWith('.png') ||
+                lowerName.endsWith('.jpg') ||
+                lowerName.endsWith('.jpeg') ||
+                lowerName.endsWith('.webp') ||
+                lowerName.endsWith('.mp4') ||
+                lowerName.endsWith('.webm') ||
+                file.mimeType.startsWith('image/') ||
+                file.mimeType.startsWith('video/') ||
+                file.mimeType.includes('gltf');
+
+              return (
+                <div
+                  key={file.id}
+                  className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <FileText className="h-4 w-4 shrink-0 text-[#D4A359]" />
+                    <div className="min-w-0">
+                      <a
+                        href={file.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex max-w-full items-center gap-1 truncate text-xs font-medium text-[#ECEFF4] hover:text-[#D4A359]"
+                      >
+                        <span className="truncate">{file.name}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                      <p className="truncate font-mono text-[10px] text-[#64748B]">
+                        {file.mimeType}
+                        {file.sizeBytes ? ` · ${(file.sizeBytes / 1024).toFixed(1)} KB` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {isAvatarAsset && (
+                      <button
+                        type="button"
+                        disabled={driveBusy}
+                        onClick={() => onLoadPickedFileAsAvatar(file)}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-[#34D399]/35 bg-[#34D399]/10 px-2.5 text-[11px] font-medium text-[#34D399] hover:bg-[#34D399]/20 disabled:opacity-50"
+                      >
+                        Load as Avatar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => onSendDriveFileToAgent(file)}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.12] px-2.5 text-[11px] font-medium text-[#ECEFF4] hover:border-[#D4A359]/50 disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3 w-3 text-[#D4A359]" />
+                      Send to {state.avatarConfig.name || 'Alder'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemovePickedDriveFile(file.id)}
+                      aria-label={`Remove ${file.name} from selected Drive files`}
+                      className="p-1.5 text-[#64748B] hover:text-[#F87171]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-xs text-[#64748B]">
+            No Google Drive files selected yet. Sign in and open Google Picker to attach documents, JSON backups, or custom avatar assets.
+          </p>
+        )}
+      </section>
 
       {/* Bottom: User-Approved Memory + Installed Apps Bridge */}
       <div className="grid gap-6 lg:grid-cols-12">

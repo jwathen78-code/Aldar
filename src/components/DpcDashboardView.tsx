@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  CloudUpload,
   Download,
+  FolderOpen,
   Lock,
   RefreshCw,
   ShieldAlert,
@@ -19,6 +21,7 @@ import type {
   PolicyProposal,
 } from '../types/dpc';
 import { getPolicyVerificationState, verifyAuditChain } from '../utils/dpcEngine';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { HecateAvatar } from './HecateAvatar';
 import { ToggleSwitch } from './ToggleSwitch';
 
@@ -26,6 +29,13 @@ interface DpcDashboardViewProps {
   state: DpcSystemState;
   avatarState: AvatarState;
   customImageUrl?: string | null;
+  googleNeedsAuth: boolean;
+  googleUserEmail: string | null;
+  isGoogleSigningIn: boolean;
+  driveBusy: boolean;
+  onGoogleSignIn: () => void;
+  onConfirmSaveBackupToDrive: (filename: string) => Promise<{ ok: boolean; message: string }>;
+  onRestoreBackupFromDrive: () => Promise<{ ok: boolean; message: string } | null>;
   onNavigate: (section: DpcSection) => void;
   onChangeAuthority: (authority: ManagementAuthority) => void;
   onToggleKnoxLicense: (active: boolean) => void;
@@ -51,6 +61,13 @@ export function DpcDashboardView({
   state,
   avatarState,
   customImageUrl,
+  googleNeedsAuth,
+  googleUserEmail,
+  isGoogleSigningIn,
+  driveBusy,
+  onGoogleSignIn,
+  onConfirmSaveBackupToDrive,
+  onRestoreBackupFromDrive,
   onNavigate,
   onChangeAuthority,
   onToggleKnoxLicense,
@@ -73,6 +90,11 @@ export function DpcDashboardView({
     message: string;
   } | null>(null);
   const [showDeprovisionModal, setShowDeprovisionModal] = useState(false);
+  const [driveBackupFilename, setDriveBackupFilename] = useState<string | null>(null);
+  const [driveFeedback, setDriveFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -663,6 +685,69 @@ export function DpcDashboardView({
               </button>
             </div>
 
+            {/* Optional Google Drive Backup & Picker Restore */}
+            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-[#090B0E] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-xs font-medium text-[#ECEFF4]">
+                  Google Drive policy backup (optional)
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#94A3B8]">
+                  {googleNeedsAuth
+                    ? 'Sign in with Google to save snapshots to Drive or restore a JSON backup via Google Picker.'
+                    : `Connected${googleUserEmail ? ` as ${googleUserEmail}` : ''} · Saving writes only the files you confirm.`}
+                </p>
+              </div>
+              {googleNeedsAuth ? (
+                <div className="shrink-0">
+                  <GoogleSignInButton
+                    onClick={onGoogleSignIn}
+                    disabled={isGoogleSigningIn}
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={driveBusy}
+                    onClick={() => {
+                      setDriveFeedback(null);
+                      setDriveBackupFilename(
+                        `hecate-s25u-dpc-backup-${new Date().toISOString().slice(0, 10)}.json`
+                      );
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D4A359]/45 bg-[#D4A359]/12 px-3 text-xs font-medium text-[#ECEFF4] hover:bg-[#D4A359]/22 disabled:opacity-50"
+                  >
+                    <CloudUpload className="h-3.5 w-3.5 text-[#D4A359]" />
+                    Save to Drive
+                  </button>
+                  <button
+                    type="button"
+                    disabled={driveBusy}
+                    onClick={() => {
+                      setDriveFeedback(null);
+                      void onRestoreBackupFromDrive().then((res) => {
+                        if (res) setDriveFeedback(res);
+                      });
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] px-3 text-xs font-medium text-[#ECEFF4] hover:bg-white/[0.05] disabled:opacity-50"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5 text-[#34D399]" />
+                    Restore from Drive
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {driveFeedback && (
+              <p
+                className={`mt-2 text-xs ${
+                  driveFeedback.ok ? 'text-[#34D399]' : 'text-[#F87171]'
+                }`}
+              >
+                {driveFeedback.message}
+              </p>
+            )}
+
             {showRestore && (
               <div className="mt-4 space-y-2.5 border-t border-white/[0.08] pt-4">
                 <label htmlFor="dpc-restore-json" className="block text-xs font-medium text-[#CBD5E1]">
@@ -786,6 +871,61 @@ export function DpcDashboardView({
                 className="h-9 rounded-lg bg-[#F87171] px-4 text-xs font-semibold text-[#090B0E] hover:opacity-90"
               >
                 Deprovision now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Google Drive upload explicit confirmation dialog */}
+      {driveBackupFilename && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="drive-upload-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-xl border border-white/[0.14] bg-[#111419] p-6 shadow-2xl">
+            <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#D4A359]">
+              Confirm Google Drive write
+            </p>
+            <h3 id="drive-upload-title" className="mt-1.5 font-display text-lg font-semibold text-[#ECEFF4]">
+              Save policy backup to Google Drive?
+            </h3>
+            <p className="mt-2 text-xs leading-relaxed text-[#94A3B8]">
+              This will create a new JSON file in your Google Drive account
+              {googleUserEmail ? (
+                <>
+                  {' '}
+                  (<span className="font-mono text-[#CBD5E1]">{googleUserEmail}</span>)
+                </>
+              ) : null}
+              :
+            </p>
+            <p className="mt-2 rounded-lg border border-white/[0.08] bg-[#090B0E] px-3 py-2 font-mono text-xs text-[#ECEFF4]">
+              {driveBackupFilename}
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={driveBusy}
+                onClick={() => setDriveBackupFilename(null)}
+                className="h-9 rounded-lg border border-white/[0.12] px-3.5 text-xs font-medium text-[#CBD5E1] hover:bg-white/[0.05]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={driveBusy}
+                onClick={() => {
+                  const fname = driveBackupFilename;
+                  void onConfirmSaveBackupToDrive(fname).then((res) => {
+                    setDriveFeedback(res);
+                    setDriveBackupFilename(null);
+                  });
+                }}
+                className="h-9 rounded-lg bg-[#D4A359] px-4 text-xs font-semibold text-[#090B0E] hover:opacity-90 disabled:opacity-50"
+              >
+                {driveBusy ? 'Saving…' : 'Confirm upload to Drive'}
               </button>
             </div>
           </div>

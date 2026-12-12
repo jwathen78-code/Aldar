@@ -3,6 +3,7 @@ import {
   Box,
   CloudRain,
   Film,
+  FolderOpen,
   Image as ImageIcon,
   Mic,
   Play,
@@ -36,6 +37,7 @@ import type {
   WeatherCondition,
 } from '../types/dpc';
 import type { ResolvedAvatarContext } from '../utils/avatarContextEngine';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { ToggleSwitch } from './ToggleSwitch';
 
 type StudioTab = 'context' | 'model' | 'voice';
@@ -47,6 +49,12 @@ interface AvatarStudioSectionProps {
   modelError: string | null;
   customVoiceSampleUrl: string | null;
   isSynthesizingVoice: boolean;
+  googleNeedsAuth: boolean;
+  googleUserEmail: string | null;
+  isGoogleSigningIn: boolean;
+  driveBusy: boolean;
+  onGoogleSignIn: () => void;
+  onPickCustomAvatarFromDrive: () => void;
   onUpdateConfig: (patch: Partial<AvatarConfig>) => void;
   onUploadCustomModel: (file: File, kind: 'glb' | 'image' | 'video') => void;
   onRestoreBuiltInModel: () => void;
@@ -62,6 +70,12 @@ export function AvatarStudioSection({
   modelError,
   customVoiceSampleUrl,
   isSynthesizingVoice,
+  googleNeedsAuth,
+  googleUserEmail,
+  isGoogleSigningIn,
+  driveBusy,
+  onGoogleSignIn,
+  onPickCustomAvatarFromDrive,
   onUpdateConfig,
   onUploadCustomModel,
   onRestoreBuiltInModel,
@@ -379,6 +393,37 @@ export function AvatarStudioSection({
               {modelError}
             </div>
           )}
+
+          <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-[#090B0E] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-xs font-medium text-[#ECEFF4]">
+                Import avatar asset from Google Drive
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#94A3B8]">
+                {googleNeedsAuth
+                  ? 'Sign in with Google to pick .glb/.gltf 3D models, portraits, or video loops via Google Picker.'
+                  : `Signed in${googleUserEmail ? ` as ${googleUserEmail}` : ''} — select a .glb, portrait image, or video loop with your permission.`}
+              </p>
+            </div>
+            {googleNeedsAuth ? (
+              <div className="shrink-0">
+                <GoogleSignInButton
+                  onClick={onGoogleSignIn}
+                  disabled={isGoogleSigningIn}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={driveBusy}
+                onClick={onPickCustomAvatarFromDrive}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#D4A359]/45 bg-[#D4A359]/12 px-3.5 text-xs font-medium text-[#ECEFF4] transition-colors hover:bg-[#D4A359]/22 disabled:opacity-50"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-[#D4A359]" />
+                {driveBusy ? 'Loading Drive asset…' : 'Pick from Google Drive'}
+              </button>
+            )}
+          </div>
 
           <div className="grid gap-4 md:grid-cols-3">
             {/* Custom .glb / .gltf */}
