@@ -1,6 +1,9 @@
+import type { AvatarQualityPreset } from '../rendering/avatarQuality';
+
 export type DpcSection =
   | 'dashboard'
   | 'policies'
+  | 'security'
   | 'vpn'
   | 'agent'
   | 'audit'
@@ -163,6 +166,8 @@ export type GeminiVoiceName = 'Charon' | 'Fenrir' | 'Puck' | 'Kore' | 'Zephyr';
 
 export interface AvatarConfig {
   name: string;
+  /** Adaptive PBR renderer quality with explicit Ultra mode on capable GPUs. */
+  renderQuality: AvatarQualityPreset;
   archetype: string;
   promptMode: 'full' | 'compact' | 'custom';
   systemPrompt: string;
@@ -182,7 +187,7 @@ export interface AvatarConfig {
 }
 
 export interface DpcSystemState {
-  deviceModel: 'SM-S938U';
+  deviceModel: string;
   firmwareLabel: string;
   authority: ManagementAuthority;
   knoxSdkAvailable: boolean;

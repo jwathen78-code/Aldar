@@ -3,12 +3,21 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { chooseAvatarAnimationClip } from '../rendering/animationSelection';
+import { assessGlbModelStats, morphIndex } from '../rendering/avatarModelValidation';
+import {
+  captureAvatarGpuEnvironment,
+  resolveAvatarGraphicsQuality,
+  type AvatarGraphicsProfile,
+  type AvatarQualityPreset,
+} from '../rendering/avatarQuality';
 import type { AvatarState } from '../types/dpc';
 import type { ResolvedAvatarContext } from '../utils/avatarContextEngine';
 
 interface HecateAvatar3DProps {
   state: AvatarState;
   mode: 'full' | 'bust';
+  renderQuality?: AvatarQualityPreset;
   context: ResolvedAvatarContext;
   accentHex?: string;
   paused?: boolean;
@@ -306,15 +315,35 @@ function createPedestalShadowTexture(): THREE.CanvasTexture {
 }
 
 function disposeObject3D(root: THREE.Object3D) {
+  const seenGeometries = new Set<THREE.BufferGeometry>();
+  const seenMaterials = new Set<THREE.Material>();
+  const seenTextures = new Set<THREE.Texture>();
+  const textureSlots = [
+    'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap',
+    'emissiveMap', 'alphaMap', 'bumpMap', 'displacementMap',
+    'clearcoatMap', 'clearcoatNormalMap', 'transmissionMap',
+    'sheenColorMap', 'specularColorMap',
+  ];
   root.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) {
-      const m = obj as THREE.Mesh;
-      m.geometry.dispose();
-      if (Array.isArray(m.material)) {
-        m.material.forEach((mat) => mat.dispose());
-      } else {
-        m.material.dispose();
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (!seenGeometries.has(mesh.geometry)) {
+      seenGeometries.add(mesh.geometry);
+      mesh.geometry.dispose();
+    }
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      if (seenMaterials.has(material)) continue;
+      seenMaterials.add(material);
+      const record = material as unknown as Record<string, unknown>;
+      for (const slot of textureSlots) {
+        const texture = record[slot];
+        if (texture instanceof THREE.Texture && !seenTextures.has(texture)) {
+          seenTextures.add(texture);
+          texture.dispose();
+        }
       }
+      material.dispose();
     }
   });
 }
@@ -322,6 +351,7 @@ function disposeObject3D(root: THREE.Object3D) {
 export function HecateAvatar3D({
   state,
   mode,
+  renderQuality = 'auto',
   context,
   accentHex = '#34D399',
   paused = false,
@@ -337,6 +367,7 @@ export function HecateAvatar3D({
   const contextRef = useRef<ResolvedAvatarContext>(context);
   const accentRef = useRef<string>(accentHex);
   const pausedRef = useRef<boolean>(paused);
+  const qualityRef = useRef<AvatarQualityPreset>(renderQuality);
   const transitionCamRef = useRef<boolean>(false);
   const onErrorRef = useRef(onCustomModelError);
 
@@ -345,7 +376,9 @@ export function HecateAvatar3D({
     scene: THREE.Scene;
     alderRoot: THREE.Group;
     customRoot: THREE.Group;
-    setMixer: (mixer: THREE.AnimationMixer | null) => void;
+    setMixer: (mixer: THREE.AnimationMixer | null, clips?: THREE.AnimationClip[]) => void;
+    setSpeechTargets: (targets: Array<{ mesh: THREE.Mesh; index: number }>) => void;
+    getGraphicsProfile: () => AvatarGraphicsProfile;
     isSoftwareGl: boolean;
   } | null>(null);
 
@@ -376,6 +409,8 @@ export function HecateAvatar3D({
     onErrorRef.current = onCustomModelError;
   }, [onCustomModelError]);
 
+  qualityRef.current = renderQuality;
+
   useEffect(() => {
     if (resetSignal > 0) {
       transitionCamRef.current = true;
@@ -394,6 +429,7 @@ export function HecateAvatar3D({
       disposeObject3D(child);
     }
     bundle.setMixer(null);
+    bundle.setSpeechTargets([]);
 
     if (!customGlbUrl) {
       bundle.alderRoot.visible = true;
@@ -410,10 +446,55 @@ export function HecateAvatar3D({
           return;
         }
         const model = gltf.scene;
+        const modelStats = { triangles: 0, meshes: 0, bones: 0, morphTargets: 0, pbrMaterials: 0 };
+        const seenMaterials = new Set<THREE.Material>();
+        model.traverse((obj) => {
+          if ((obj as THREE.Bone).isBone) modelStats.bones += 1;
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            modelStats.meshes += 1;
+            const geo = mesh.geometry;
+            if (geo) {
+              const count = geo.index ? geo.index.count : (geo.attributes.position?.count ?? 0);
+              modelStats.triangles += Math.floor(count / 3);
+            }
+            if (mesh.morphTargetDictionary) {
+              modelStats.morphTargets += Object.keys(mesh.morphTargetDictionary).length;
+            }
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const mat of mats) {
+              if (mat && !seenMaterials.has(mat)) {
+                seenMaterials.add(mat);
+                if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
+                  modelStats.pbrMaterials += 1;
+                }
+              }
+            }
+          }
+        });
+        const stats = assessGlbModelStats(modelStats, bundle.getGraphicsProfile());
+        if (!stats.valid) {
+          disposeObject3D(model);
+          bundle.alderRoot.visible = true;
+          onErrorRef.current?.(stats.reason ?? 'Custom 3D model exceeds device rendering budget.');
+          return;
+        }
+
+        const speechTargets: Array<{ mesh: THREE.Mesh; index: number }> = [];
         model.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
-            obj.castShadow = !bundle.isSoftwareGl;
-            obj.receiveShadow = !bundle.isSoftwareGl;
+            const mesh = obj as THREE.Mesh;
+            mesh.castShadow = !bundle.isSoftwareGl;
+            mesh.receiveShadow = !bundle.isSoftwareGl;
+            const jawIdx = morphIndex(mesh.morphTargetDictionary, [
+              'jawOpen',
+              'mouthOpen',
+              'viseme_aa',
+              'A',
+            ]);
+            if (jawIdx !== null) {
+              speechTargets.push({ mesh, index: jawIdx });
+            }
           }
         });
 
@@ -434,18 +515,21 @@ export function HecateAvatar3D({
 
         bundle.customRoot.add(model);
         bundle.alderRoot.visible = false;
+        bundle.setSpeechTargets(speechTargets);
 
         if (gltf.animations && gltf.animations.length > 0) {
           const mixer = new THREE.AnimationMixer(model);
-          mixer.clipAction(gltf.animations[0]).play();
-          bundle.setMixer(mixer);
+          const names = gltf.animations.map((c) => c.name);
+          const initialIndex = chooseAvatarAnimationClip(names, stateRef.current) ?? 0;
+          mixer.clipAction(gltf.animations[initialIndex]).play();
+          bundle.setMixer(mixer, gltf.animations);
         }
       },
       undefined,
       () => {
         if (cancelled) return;
         bundle.alderRoot.visible = true;
-        onErrorRef.current?.('Unable to parse 3D model file. Use a valid .glb or .gltf asset.');
+        onErrorRef.current?.('Unable to parse 3D model file. Use a valid self-contained .glb asset.');
       }
     );
 
@@ -461,6 +545,11 @@ export function HecateAvatar3D({
     const isSoftwareGl = detectSoftwareWebGL();
     const width = Math.max(container.clientWidth, 240);
     const height = Math.max(container.clientHeight, 240);
+    let activePreset = qualityRef.current;
+    let graphics = resolveAvatarGraphicsQuality(
+      activePreset,
+      captureAvatarGpuEnvironment(width, height, isSoftwareGl)
+    );
 
     const initCtx = contextRef.current;
     const scene = new THREE.Scene();
@@ -476,20 +565,20 @@ export function HecateAvatar3D({
     }
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: graphics.antialias,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.98;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(graphics.pixelRatio);
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = graphics.shadowMapSize > 0;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+    const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), graphics.maxAnisotropy);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
@@ -523,8 +612,11 @@ export function HecateAvatar3D({
 
     const keyLight = new THREE.DirectionalLight(initCtx.scene.keyHex, initCtx.scene.keyIntensity);
     keyLight.position.set(2.2, 3.4, 2.6);
-    keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.castShadow = graphics.shadowMapSize > 0;
+    keyLight.shadow.mapSize.set(
+      Math.max(graphics.shadowMapSize, 1),
+      Math.max(graphics.shadowMapSize, 1)
+    );
     keyLight.shadow.camera.near = 0.5;
     keyLight.shadow.camera.far = 12;
     keyLight.shadow.camera.left = -2;
@@ -1272,13 +1364,29 @@ export function HecateAvatar3D({
     }
 
     let customMixer: THREE.AnimationMixer | null = null;
+    let activeRigAction: THREE.AnimationAction | null = null;
+    let rigActions: Partial<Record<AvatarState, THREE.AnimationAction>> = {};
+    let speechTargets: Array<{ mesh: THREE.Mesh; index: number }> = [];
     sceneBundleRef.current = {
       scene,
       alderRoot: character,
       customRoot,
-      setMixer: (m) => {
+      setMixer: (m, clips = []) => {
+        customMixer?.stopAllAction();
         customMixer = m;
+        activeRigAction = null;
+        rigActions = {};
+        if (!m) return;
+        const names = clips.map((c) => c.name);
+        for (const st of ['idle', 'listening', 'thinking', 'acting', 'speaking'] as const) {
+          const index = chooseAvatarAnimationClip(names, st);
+          if (index !== null) rigActions[st] = m.clipAction(clips[index]);
+        }
       },
+      setSpeechTargets: (targets) => {
+        speechTargets = targets;
+      },
+      getGraphicsProfile: () => graphics,
       isSoftwareGl,
     };
 
@@ -1288,6 +1396,11 @@ export function HecateAvatar3D({
         const h = Math.max(Math.floor(entry.contentRect.height), 120);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        graphics = resolveAvatarGraphicsQuality(
+          qualityRef.current,
+          captureAvatarGpuEnvironment(w, h, isSoftwareGl)
+        );
+        renderer.setPixelRatio(graphics.pixelRatio);
         renderer.setSize(w, h);
       }
     });
@@ -1322,6 +1435,26 @@ export function HecateAvatar3D({
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
+      if (qualityRef.current !== activePreset) {
+        activePreset = qualityRef.current;
+        graphics = resolveAvatarGraphicsQuality(
+          activePreset,
+          captureAvatarGpuEnvironment(container.clientWidth, container.clientHeight, isSoftwareGl)
+        );
+        renderer.setPixelRatio(graphics.pixelRatio);
+        renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+        renderer.shadowMap.enabled = graphics.shadowMapSize > 0;
+        keyLight.castShadow = graphics.shadowMapSize > 0;
+        const shadowSize = Math.max(1, graphics.shadowMapSize);
+        keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+        keyLight.shadow.map?.dispose();
+        keyLight.shadow.map = null;
+        keyLight.shadow.needsUpdate = true;
+      }
+      if (!isSoftwareGl && now - lastTime < 1000 / graphics.frameCap - 1) {
+        frameId = window.requestAnimationFrame(tick);
+        return;
+      }
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 
@@ -1345,7 +1478,15 @@ export function HecateAvatar3D({
 
       if (!isPaused) {
         elapsed += dt * speedMult;
-        if (customMixer) customMixer.update(dt);
+        if (customMixer) {
+          const nextAction = rigActions[curState] ?? rigActions.idle;
+          if (nextAction && nextAction !== activeRigAction) {
+            activeRigAction?.fadeOut(0.25);
+            nextAction.reset().setEffectiveWeight(1).fadeIn(0.25).play();
+            activeRigAction = nextAction;
+          }
+          customMixer.update(dt);
+        }
       }
 
       // Toggle active 3D outfit geometry
@@ -1422,6 +1563,15 @@ export function HecateAvatar3D({
       headGroup.rotation.z = THREE.MathUtils.damp(headGroup.rotation.z, emotionTiltZ, 4.5, dt);
 
       const liveAudio = audioLevelRef?.current ?? 0;
+      for (const target of speechTargets) {
+        const influence = target.mesh.morphTargetInfluences;
+        if (!influence) continue;
+        const speaking = curState === 'speaking' && !isPaused;
+        const open = speaking
+          ? Math.min(0.82, Math.max(0.12 + Math.abs(Math.sin(elapsed * 10)) * 0.14, liveAudio * 0.8))
+          : 0;
+        influence[target.index] = THREE.MathUtils.damp(influence[target.index] ?? 0, open, 14, dt);
+      }
       const jawOpen =
         curState === 'speaking' && !isPaused
           ? Math.max(

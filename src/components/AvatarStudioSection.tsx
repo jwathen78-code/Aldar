@@ -388,6 +388,30 @@ export function AvatarStudioSection({
             )}
           </div>
 
+          <div className="rounded-xl border border-white/[0.08] bg-[#090B0E] p-4">
+            <p className="text-xs font-medium text-[#ECEFF4]">3D graphics quality</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {(['auto', 'battery', 'balanced', 'high', 'ultra'] as const).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => onUpdateConfig({ renderQuality: preset })}
+                  aria-pressed={(config.renderQuality || 'auto') === preset}
+                  className={`rounded-lg border px-3 py-1.5 text-xs capitalize transition-colors ${
+                    (config.renderQuality || 'auto') === preset
+                      ? 'border-[#D4A359] bg-[#D4A359]/15 text-[#ECEFF4]'
+                      : 'border-white/10 text-[#94A3B8] hover:border-white/30'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-[#94A3B8]">
+              Ultra targets crisp shading, shadows, and higher resolution on capable GPUs with a thermal safety cap. Self-contained rigged .glb avatars automatically crossfade state clips and animate jaw morphs when speaking.
+            </p>
+          </div>
+
           {modelError && (
             <div className="rounded-lg border border-[#F87171]/35 bg-[#F87171]/10 px-3.5 py-2.5 text-xs text-[#FECACA]">
               {modelError}

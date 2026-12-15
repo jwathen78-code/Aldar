@@ -16,7 +16,9 @@ import { AuditLogsView } from './components/AuditLogsView';
 import { DpcDashboardView } from './components/DpcDashboardView';
 import { PoliciesView } from './components/PoliciesView';
 import { ReliabilityView } from './components/ReliabilityView';
+import { SecurityManagementView } from './components/SecurityManagementView';
 import { VpnDnsView } from './components/VpnDnsView';
+import { validateGlbFile } from './rendering/avatarModelValidation';
 import {
   AVATAR_URL,
   INITIAL_AVATAR_CONFIG,
@@ -71,6 +73,7 @@ const NAV_ITEMS: {
 }[] = [
   { id: 'dashboard', label: 'DPC Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard, mobile: true },
   { id: 'policies', label: 'Policies', shortLabel: 'Policies', icon: Shield, mobile: true },
+  { id: 'security', label: 'Security Management', shortLabel: 'Security', icon: Shield, mobile: false },
   { id: 'vpn', label: 'VPN & DNS', shortLabel: 'VPN', icon: GlobeLock, mobile: false },
   { id: 'agent', label: 'AI & Avatar', shortLabel: 'AI', icon: Sparkles, mobile: true },
   { id: 'audit', label: 'Audit & Logs', shortLabel: 'Audit', icon: FileText, mobile: false },
@@ -405,21 +408,34 @@ export default function App() {
   const handleUploadCustomModel = useCallback(
     (file: File, kind: 'glb' | 'image' | 'video') => {
       setModelError(null);
-      const url = URL.createObjectURL(file);
       if (kind === 'glb') {
-        if (urlsRef.current.glb) URL.revokeObjectURL(urlsRef.current.glb);
-        urlsRef.current.glb = url;
-        setCustomGlbUrl(url);
-        setState((prev) => ({
-          ...prev,
-          avatarModel: prev.avatarModel === '3d_bust' ? '3d_bust' : '3d_full',
-          avatarConfig: {
-            ...prev.avatarConfig,
-            customModelName: file.name,
-            customModelKind: 'glb',
-          },
-        }));
-      } else if (kind === 'image') {
+        void (async () => {
+          const check = await validateGlbFile(file);
+          if (!check.valid) {
+            const msg = check.reason ?? 'Invalid or oversized .glb file.';
+            setModelError(msg);
+            showToast(msg);
+            return;
+          }
+          const url = URL.createObjectURL(file);
+          if (urlsRef.current.glb) URL.revokeObjectURL(urlsRef.current.glb);
+          urlsRef.current.glb = url;
+          setCustomGlbUrl(url);
+          setState((prev) => ({
+            ...prev,
+            avatarModel: prev.avatarModel === '3d_bust' ? '3d_bust' : '3d_full',
+            avatarConfig: {
+              ...prev.avatarConfig,
+              customModelName: file.name,
+              customModelKind: 'glb',
+            },
+          }));
+          showToast(`Loaded custom GLB asset: ${file.name}`);
+        })();
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      if (kind === 'image') {
         if (urlsRef.current.image) URL.revokeObjectURL(urlsRef.current.image);
         urlsRef.current.image = url;
         setCustomImageUrl(url);
@@ -1510,6 +1526,8 @@ export default function App() {
               onRevokeCertificate={handleRevokeCertificate}
             />
           )}
+
+          {section === 'security' && <SecurityManagementView />}
 
           {section === 'vpn' && (
             <VpnDnsView

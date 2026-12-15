@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Aldar AI",
+  "short_name": "Aldar",
+  "description": "Private Android and Windows AI avatar interface (development preview).",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090B0E",
+  "theme_color": "#0A1011",
+  "icons": [
+    {
+      "src": "/aldar-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

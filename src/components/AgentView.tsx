@@ -409,6 +409,7 @@ export function AgentView({
                 <AlderDepthStage3D
                   state={avatarState}
                   context={resolvedContext}
+                  renderQuality={state.avatarConfig.renderQuality}
                   accentHex={accentHex}
                   paused={state.avatarPaused}
                   customImageUrl={customImageUrl}
@@ -449,6 +450,7 @@ export function AgentView({
                 <HecateAvatar3D
                   state={avatarState}
                   mode={state.avatarModel === '3d_bust' ? 'bust' : 'full'}
+                  renderQuality={state.avatarConfig.renderQuality}
                   context={resolvedContext}
                   accentHex={accentHex}
                   paused={state.avatarPaused}
@@ -1140,6 +1142,7 @@ export function AgentView({
                 <AlderDepthStage3D
                   state={avatarState}
                   context={resolvedContext}
+                  renderQuality={state.avatarConfig.renderQuality}
                   accentHex={accentHex}
                   paused={state.avatarPaused}
                   customImageUrl={customImageUrl}
@@ -1151,6 +1154,7 @@ export function AgentView({
                 <HecateAvatar3D
                   state={avatarState}
                   mode={state.avatarModel === '3d_bust' ? 'bust' : 'full'}
+                  renderQuality={state.avatarConfig.renderQuality}
                   context={resolvedContext}
                   accentHex={accentHex}
                   paused={state.avatarPaused}
