@@ -10,6 +10,6 @@
     "check": "node --check main.mjs"
   },
   "devDependencies": {
-    "electron": "^36.0.0"
+    "electron": "^45.7.0"
   }
 }
